@@ -12,6 +12,13 @@ becomes the release notes of the next tag.
 
 ## [Unreleased]
 
+### Added
+
+- `maxprocs`: `FitQuota` sets `GOMAXPROCS` to 1 under a cgroup CPU quota of one
+  CPU or less. The Go runtime never goes below 2 there, so a busy server used
+  up its quota early in each 100 ms period and was stopped for the rest of it.
+  `Quota` returns the quota (cgroup v1 and v2).
+
 ## [0.22.0] - 2026-12-21
 
 ### Added
