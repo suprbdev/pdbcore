@@ -12,6 +12,13 @@ becomes the release notes of the next tag.
 
 ## [Unreleased]
 
+### Added
+
+- `memlimit`: `FitLimit` sets `GOMEMLIMIT` to the cgroup memory limit less the
+  larger of 20% and 64 MiB, and `GOGC` to 400, so that garbage collection takes
+  less CPU in a container with a memory limit of 128 MiB or more. Values already
+  set are kept. `Limit` reads the limit (cgroup v1 and v2).
+
 ## [0.25.0] - 2026-12-21
 
 ### Added
