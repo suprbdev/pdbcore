@@ -59,7 +59,6 @@ func TestSuggest(t *testing.T) {
 		{
 			name: "managed database with few connections",
 			in:   Input{Goal: Throughput, Host: Host{NumCPU: 4}, DBCPUs: 8, Replicas: 3, MaxConns: 10, Server: server(25, 6, 3, -1, false)},
-			// 25 - 3 reserved - 3 of other roles - 3 spare = 16, over 3 + 1 instances.
 			want:     map[string][2]string{"database.max_conns": {"4", "detected"}},
 			warnings: []string{"database.max_conns 10 over 3 instances is 30 connections, above the 16"},
 		},
