@@ -249,6 +249,9 @@ func TestCheckOverridden(t *testing.T) {
 		{"@behavior -aggregates +aggregates", nil},
 		{"@omit\n@behavior +contract:public +filterBy", nil},
 		{"@behavior +*", []Issue{unknown("+*")}},
+		{"@enum\n@behavior +*", nil},
+		{"@enum\n@behavior * -insert", nil},
+		{"@enum\n@behavior -* +*", []Issue{overridden("+*")}},
 		{"@behavior -* +select +*", []Issue{unknown("+select"), unknown("+*")}},
 		{"@behavior -* -insert\n@behavior +filterBy orderBy +aggregates +contract:public",
 			[]Issue{overridden("+filterBy"), overridden("orderBy"), overridden("+aggregates"), overridden("+contract:public")}},
@@ -260,6 +263,27 @@ func TestCheckOverridden(t *testing.T) {
 		tags, _ := Parse(tc.comment)
 		if got := tags.Check(vocab); !reflect.DeepEqual(got, tc.want) {
 			t.Errorf("%q: Check = %+v, want %+v", tc.comment, got, tc.want)
+		}
+	}
+}
+
+func TestKeepsEnumTable(t *testing.T) {
+	for comment, want := range map[string]bool{
+		"@enum\n@behavior +*":                 true,
+		"@enum\n@behavior *":                  true,
+		"@enum\n@behavior -insert, +*":        true,
+		"@enum\n@omit create\n@behavior +*":   true,
+		"@enum":                               false,
+		"@enum\n@behavior +select":            false,
+		"@behavior +*":                        false,
+		"@enum\n@omit\n@behavior +*":          false,
+		"@enum\n@behavior +* -*":              false,
+		"@enum\n@behavior -* +*":              false,
+		"A table.\n@enum\n@behavior +* notes": false,
+	} {
+		tags, _ := Parse(comment)
+		if got := tags.KeepsEnumTable(); got != want {
+			t.Errorf("%q: KeepsEnumTable = %v, want %v", comment, got, want)
 		}
 	}
 }

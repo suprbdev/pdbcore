@@ -72,6 +72,9 @@ func Check(c *introspect.Catalog, v smarttags.Vocabulary) []Finding {
 		check("function", tableKey(f.Schema, f.Name), f.Comment)
 	}
 	for _, e := range c.Enums {
+		if c.HasEnumTable(e) {
+			continue // same comment as the table's
+		}
 		check("enum", tableKey(e.Schema, e.Name), e.Comment)
 	}
 	for _, d := range c.Domains {

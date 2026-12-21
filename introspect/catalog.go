@@ -534,7 +534,8 @@ type Enum struct {
 	ValueDescriptions []string `json:"value_descriptions,omitempty"`
 	// TableBacked marks an enum synthesized from an @enum table's rows. No pg
 	// type of this name exists, so SQL must never cast to it; the underlying
-	// values live in plain text columns.
+	// values live in plain text columns. The table is in [Catalog.Tables] too
+	// when tagged "@behavior +*" (see [Catalog.HasEnumTable]).
 	TableBacked bool `json:"table_backed,omitempty"`
 }
 
@@ -641,9 +642,21 @@ func (c *Catalog) Table(schema, name string) *Table {
 	return lookup(&c.idx.tables, c.Tables, nameKey{schema, name}, func(t *Table) nameKey { return nameKey{t.Schema, t.Name} })
 }
 
-// Enum returns the enum with the given schema+name, or nil.
+// Enum returns the enum with the given schema+name, or nil. The name of an
+// @enum table that is itself in the catalog means the table's row type, so its
+// enum is not returned: use [Catalog.EnumByRef].
 func (c *Catalog) Enum(schema, name string) *Enum {
-	return lookup(&c.idx.enums, c.Enums, nameKey{schema, name}, func(e *Enum) nameKey { return nameKey{e.Schema, e.Name} })
+	e := lookup(&c.idx.enums, c.Enums, nameKey{schema, name}, func(e *Enum) nameKey { return nameKey{e.Schema, e.Name} })
+	if e != nil && c.HasEnumTable(e) {
+		return nil
+	}
+	return e
+}
+
+// HasEnumTable reports whether e is table-backed and its @enum table is in the
+// catalog too, sharing e's schema and name.
+func (c *Catalog) HasEnumTable(e *Enum) bool {
+	return e.TableBacked && c.Table(e.Schema, e.Name) != nil
 }
 
 // EnumByRef returns the table-backed enum a Column.EnumRef points at, or nil.

@@ -13,6 +13,9 @@ import (
 // become a table-backed Enum in the catalog — the table itself disappears from
 // the API surface, and every single-column FK referencing its value column is
 // rebound (Column.EnumRef) so the referencing columns are typed as the enum.
+// With "@behavior +*" the table also stays in the catalog, along with the FKs
+// referencing it (see [smarttags.Tags.KeepsEnumTable]); its own value column
+// keeps its text type.
 //
 // The value column is the table's single-column primary key, or the column of
 // a single-column unique constraint whose comment carries @enum. It must be a
@@ -27,6 +30,7 @@ import (
 // untouched.
 func convertEnumTables(ctx context.Context, db Querier, cat *Catalog) error {
 	valueCols := map[string]string{} // "schema.table" -> value column
+	dropped := map[string]bool{}     // "schema.table" of converted tables not kept
 	var converted []*Enum
 	for _, t := range cat.Tables {
 		tags, _ := smarttags.Parse(t.Comment)
@@ -44,7 +48,9 @@ func convertEnumTables(ctx context.Context, db Querier, cat *Catalog) error {
 		if e == nil {
 			continue // no rows: an empty enum has no values to expose
 		}
-		valueCols[tableKey(t.Schema, t.Name)] = vc
+		key := tableKey(t.Schema, t.Name)
+		valueCols[key] = vc
+		dropped[key] = !tags.KeepsEnumTable()
 		converted = append(converted, e)
 	}
 	if len(converted) == 0 {
@@ -54,22 +60,24 @@ func convertEnumTables(ctx context.Context, db Querier, cat *Catalog) error {
 
 	tables := cat.Tables[:0]
 	for _, t := range cat.Tables {
-		if _, ok := valueCols[tableKey(t.Schema, t.Name)]; !ok {
+		if !dropped[tableKey(t.Schema, t.Name)] {
 			tables = append(tables, t)
 		}
 	}
 	cat.Tables = tables
 
-	// Rebind or drop FKs pointing at converted tables: a single-column FK on
-	// the value column types its local column as the enum; anything else just
-	// loses the (now dangling) relation.
+	// Rebind FKs pointing at converted tables: a single-column FK on the value
+	// column types its local column as the enum. The (now dangling) relation to
+	// a dropped table goes.
 	for _, t := range cat.Tables {
 		fks := t.ForeignKeys[:0]
 		for _, fk := range t.ForeignKeys {
 			ref := tableKey(fk.RefSchema, fk.RefTable)
 			vc, isEnum := valueCols[ref]
-			if !isEnum {
+			if !dropped[ref] {
 				fks = append(fks, fk)
+			}
+			if !isEnum {
 				continue
 			}
 			if len(fk.Columns) == 1 && len(fk.RefColumns) == 1 && fk.RefColumns[0] == vc {

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -1123,5 +1124,51 @@ func TestIntrospectKeepsSchemaOrderLive(t *testing.T) {
 	cat.Schemas[0] = "changed"
 	if schemas[0] != "public" {
 		t.Fatal("Catalog.Schemas shares the caller's slice")
+	}
+}
+
+// TestEnumTablesLive covers @enum table conversion: the table and the foreign
+// keys referencing it go, unless "@behavior +*" keeps them.
+func TestEnumTablesLive(t *testing.T) {
+	tx := liveTx(t,
+		`CREATE SCHEMA pdbcore_enumtable_test`,
+		`SET LOCAL search_path = pdbcore_enumtable_test`,
+		`CREATE TABLE kind (code text PRIMARY KEY)`,
+		`COMMENT ON TABLE kind IS '@enum'`,
+		`INSERT INTO kind VALUES ('b'), ('a')`,
+		`CREATE TABLE unit (code text PRIMARY KEY, label text NOT NULL, description text, base text REFERENCES unit)`,
+		`COMMENT ON TABLE unit IS E'@enum\n@behavior +*'`,
+		`INSERT INTO unit VALUES ('m', 'Metre', 'Length', NULL), ('km', 'Kilometre', NULL, 'm')`,
+		`CREATE TABLE hidden (code text PRIMARY KEY)`,
+		`COMMENT ON TABLE hidden IS E'@enum\n@behavior +* -*'`,
+		`INSERT INTO hidden VALUES ('x')`,
+		`CREATE TABLE item (id int PRIMARY KEY, kind text REFERENCES kind, unit text REFERENCES unit, hidden text REFERENCES hidden)`,
+	)
+	const schema = "pdbcore_enumtable_test"
+	cat, err := Introspect(context.Background(), tx, []string{schema})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, kept := range map[string]bool{"kind": false, "unit": true, "hidden": false} {
+		e := cat.EnumByRef(schema + "." + name)
+		if e == nil {
+			t.Fatalf("no enum for %s", name)
+		}
+		if got := cat.Table(schema, name) != nil; got != kept || cat.HasEnumTable(e) != kept {
+			t.Errorf("%s: table in catalog = %v, want %v", name, got, kept)
+		}
+		if ref := cat.Table(schema, "item").Column(name).EnumRef; ref != schema+"."+name {
+			t.Errorf("item.%s: EnumRef = %q", name, ref)
+		}
+	}
+	if fks := cat.Table(schema, "item").ForeignKeys; len(fks) != 1 || fks[0].RefTable != "unit" {
+		t.Errorf("item foreign keys = %+v, want the one to unit", fks)
+	}
+	unit := cat.Table(schema, "unit")
+	if unit.Column("code").EnumRef != "" || unit.Column("base").EnumRef != schema+".unit" || len(unit.ForeignKeys) != 1 {
+		t.Errorf("unit: code ref %q, base ref %q, %d foreign keys", unit.Column("code").EnumRef, unit.Column("base").EnumRef, len(unit.ForeignKeys))
+	}
+	if e := cat.EnumByRef(schema + ".unit"); !slices.Equal(e.Values, []string{"km", "m"}) || !slices.Equal(e.ValueDescriptions, []string{"", "Length"}) {
+		t.Errorf("unit enum = %+v", e)
 	}
 }

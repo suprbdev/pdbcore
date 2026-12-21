@@ -12,6 +12,24 @@ becomes the release notes of the next tag.
 
 ## [Unreleased]
 
+### Added
+
+- `@behavior +*` (PostGraphile V5) on an `@enum` table keeps the table and the
+  foreign keys referencing it in the catalog next to its enum, for lookup
+  tables that carry labels, units or sort orders
+  ([#99](https://github.com/suprbdev/pdbcore/issues/99)). Referencing columns
+  are still typed as the enum; the table's own value column stays text. A bare
+  `@omit` or `-*` takes precedence. `smarttags.Tags.KeepsEnumTable` reads the
+  tag and `Check` knows it; on other objects `+*` is still reported as unknown.
+- `introspect.Catalog.HasEnumTable`: whether a table-backed enum's table is in
+  the catalog too, in which case the products must name the two apart.
+
+### Changed
+
+- `introspect.Catalog.Enum` does not return the enum of an `@enum` table that
+  is in the catalog, as the name then means the table's row type. Use
+  `EnumByRef`.
+
 ## [0.20.0] - 2026-12-21
 
 ### Added

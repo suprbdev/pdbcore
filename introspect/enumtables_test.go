@@ -73,3 +73,22 @@ func TestEnumByRef(t *testing.T) {
 		t.Fatal("empty ref must resolve to nil")
 	}
 }
+
+func TestEnumOfKeptTable(t *testing.T) {
+	enum := &Enum{Schema: "public", Name: "event_type", TableBacked: true, Values: []string{"meetup"}}
+	native := &Enum{Schema: "public", Name: "mood", Values: []string{"sad"}}
+	dropped := &Catalog{Enums: []*Enum{enum, native}}
+	if dropped.Enum("public", "event_type") != enum || dropped.HasEnumTable(enum) {
+		t.Error("the enum of a dropped table must resolve by name")
+	}
+	kept := &Catalog{Tables: []*Table{enumFixtureTable()}, Enums: []*Enum{enum, native}}
+	if kept.Enum("public", "event_type") != nil || !kept.HasEnumTable(enum) {
+		t.Error("the name of a kept table must not resolve to its enum")
+	}
+	if kept.EnumByRef("public.event_type") != enum {
+		t.Error("EnumByRef must resolve the enum of a kept table")
+	}
+	if kept.Enum("public", "mood") != native || kept.HasEnumTable(native) {
+		t.Error("native enums must be unaffected")
+	}
+}

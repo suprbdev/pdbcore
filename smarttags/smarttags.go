@@ -9,7 +9,10 @@
 // both read the same syntax from the same catalog comments.
 package smarttags
 
-import "strings"
+import (
+	"slices"
+	"strings"
+)
 
 // Tags maps a tag name to its values, one entry per occurrence in the
 // comment; a bare tag (no value) contributes an empty string. A nil Tags is
@@ -113,6 +116,24 @@ func (t Tags) Filterable() bool { return t.Has("filterable") || t.optsIn("filter
 // +orderBy (also orderBy). [Tags.Omits] still takes precedence.
 func (t Tags) Sortable() bool { return t.Has("sortable") || t.optsIn("order") }
 
+// KeepsEnumTable reports whether an @enum table stays readable next to its
+// enum: the PostGraphile V5 @behavior token +* (also *) on a table tagged
+// @enum. A bare @omit or -* takes precedence.
+func (t Tags) KeepsEnumTable() bool {
+	if _, everything := t.Omits(); everything || !t.Has("enum") {
+		return false
+	}
+	for _, v := range t["behavior"] {
+		if slices.ContainsFunc(SplitList(v), isBehaviorAll) {
+			return true
+		}
+	}
+	return false
+}
+
+// isBehaviorAll reports whether the @behavior token tok is "everything".
+func isBehaviorAll(tok string) bool { return tok == "+*" || tok == "*" }
+
 // optsIn reports whether a @behavior token opts in to action (see
 // behaviorOptIns).
 func (t Tags) optsIn(action string) bool {
@@ -162,7 +183,8 @@ var deprecatedBehaviors = map[string]string{
 // honours, against which [Tags.Check] reports unknown ones. The omit
 // tokens of @behavior (see [Tags.Omits]), the opt-in tokens (see
 // [Tags.Filterable] and [Tags.Sortable]) and the contract tokens (see
-// [Tags.Contracts]) are always known.
+// [Tags.Contracts]) are always known, and +* is next to an @enum tag (see
+// [Tags.KeepsEnumTable]).
 type Vocabulary struct {
 	// OmitActions lists the @omit actions honoured, matched
 	// case-insensitively.
@@ -255,7 +277,7 @@ func (t Tags) Check(v Vocabulary) []Issue {
 			lower := strings.ToLower(tok)
 			if use := deprecatedBehaviors[lower]; use != "" {
 				add("behavior "+tok, Issue{Kind: DeprecatedBehavior, Token: tok, Use: use})
-			} else if !v.knows(tok) {
+			} else if keepsEnum := isBehaviorAll(tok) && t.Has("enum"); !keepsEnum && !v.knows(tok) {
 				add("behavior "+tok, Issue{Kind: UnknownBehavior, Token: tok})
 			} else if tok[0] != '-' && (everything || omitted[behaviorOptIns[lower]]) {
 				add("behavior "+tok, Issue{Kind: OverriddenBehavior, Token: tok})
