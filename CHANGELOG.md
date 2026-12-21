@@ -12,6 +12,8 @@ becomes the release notes of the next tag.
 
 ## [Unreleased]
 
+## [0.24.0] - 2026-12-21
+
 ### Added
 
 - `introspect.Column.Unique`: the database keeps the column's non-NULL values
