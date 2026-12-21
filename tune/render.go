@@ -76,6 +76,13 @@ func (r *Report) WriteText(w io.Writer, product string) error {
 	}
 	row(&b, "instances", inst)
 
+	for _, sec := range r.Sections {
+		fmt.Fprintf(&b, "\n%s\n", sec.Title)
+		for _, line := range sec.Lines {
+			fmt.Fprintf(&b, "  %s\n", line)
+		}
+	}
+
 	b.WriteString("\nSuggestions\n")
 	width := 0
 	for _, s := range r.Suggestions {

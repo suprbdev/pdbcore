@@ -70,6 +70,8 @@ const (
 	Given Basis = "given"
 	// Assumed values stand in for ones that were neither detected nor given.
 	Assumed Basis = "assumed"
+	// Measured values were chosen by running a workload.
+	Measured Basis = "measured"
 )
 
 // Kind tells where a setting goes.
@@ -163,12 +165,34 @@ type Report struct {
 	Replicas      int          `json:"replicas"`
 	ReplicasBasis Basis        `json:"replicas_basis"`
 	Suggestions   []Suggestion `json:"suggestions"`
-	Warnings      []string     `json:"warnings,omitempty"`
+	// Sections are printed by WriteText before the suggestions.
+	Sections []Section `json:"-"`
+	// Measurements holds a product's measurements for the JSON output.
+	Measurements any      `json:"measurements,omitempty"`
+	Warnings     []string `json:"warnings,omitempty"`
 	// Pool is the suggested database.max_conns, for the settings a product
 	// derives from it.
 	Pool int `json:"-"`
 	// PoolBasis is what Pool rests on.
 	PoolBasis Basis `json:"-"`
+}
+
+// Section is a titled block of preformatted lines.
+type Section struct {
+	Title string
+	Lines []string
+}
+
+// Replace replaces the suggestion with the name of s, or adds s when there
+// is none.
+func (r *Report) Replace(s Suggestion) {
+	for i := range r.Suggestions {
+		if r.Suggestions[i].Name == s.Name {
+			r.Suggestions[i] = s
+			return
+		}
+	}
+	r.Add(s)
 }
 
 // Add adds a suggestion after the others of its kind; config settings come
@@ -244,7 +268,7 @@ func (r *Report) suggestPool(in Input, basis Basis) {
 		reason = "The pool size follows from the database's CPU count: pass --db-cpus."
 	}
 	if s := in.Server; s != nil {
-		budget, why := connectionBudget(s.Limits)
+		budget, why := ConnectionBudget(s.Limits)
 		perInstance := budget / (r.Replicas + 1)
 		if pool > perInstance {
 			pool, basis = max(perInstance, 1), Detected
@@ -261,11 +285,11 @@ func (r *Report) suggestPool(in Input, basis Basis) {
 	r.Add(Suggestion{Name: "database.max_conns", Kind: Config, Current: strconv.Itoa(current), From: from, Suggested: strconv.Itoa(pool), Basis: basis, Reason: reason})
 }
 
-// connectionBudget returns the connections the login role can use on a
+// ConnectionBudget returns the connections the login role can use on a
 // server with limits l, and a description of how they were counted. It
 // leaves out the reserved connections, those of other roles, and a spare of
 // a tenth or at least 3 for administration and migrations.
-func connectionBudget(l pgexec.ConnectionLimits) (int, string) {
+func ConnectionBudget(l pgexec.ConnectionLimits) (int, string) {
 	others := max(l.InUse-l.RoleInUse, 0)
 	open := l.MaxConnections - l.Reserved - others
 	spare := max(3, open/10)

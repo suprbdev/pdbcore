@@ -57,8 +57,8 @@ func TestSuggest(t *testing.T) {
 			},
 		},
 		{
-			name: "managed database with few connections",
-			in:   Input{Goal: Throughput, Host: Host{NumCPU: 4}, DBCPUs: 8, Replicas: 3, MaxConns: 10, Server: server(25, 6, 3, -1, false)},
+			name:     "managed database with few connections",
+			in:       Input{Goal: Throughput, Host: Host{NumCPU: 4}, DBCPUs: 8, Replicas: 3, MaxConns: 10, Server: server(25, 6, 3, -1, false)},
 			want:     map[string][2]string{"database.max_conns": {"4", "detected"}},
 			warnings: []string{"database.max_conns 10 over 3 instances is 30 connections, above the 16"},
 		},
@@ -121,7 +121,9 @@ func TestSuggest(t *testing.T) {
 func TestReportOrderAndText(t *testing.T) {
 	r := Suggest(Input{Goal: Latency, Host: Host{NumCPU: 4, CPUQuota: 2, MemoryLimit: 512 << 20}, DBCPUs: 8, MaxConns: 10, Server: server(100, 4, 2, -1, true)})
 	r.Add(Suggestion{Name: "transactions.parallel_fields", Kind: Config, Current: "1", Suggested: "3", Basis: Given, Reason: "More fields at once."})
-	r.Add(Suggestion{Name: "incremental.max_responses", Kind: Config, Current: "5", Suggested: "5", Basis: Given})
+	r.Add(Suggestion{Name: "incremental.max_responses", Kind: Config, Current: "5", Suggested: "4", Basis: Given})
+	r.Replace(Suggestion{Name: "incremental.max_responses", Kind: Config, Current: "5", Suggested: "5", Basis: Given})
+	r.Sections = append(r.Sections, Section{Title: "Measured", Lines: []string{"a table"}})
 	var names []string
 	for _, s := range r.Suggestions {
 		names = append(names, s.Name)
@@ -144,6 +146,7 @@ func TestReportOrderAndText(t *testing.T) {
 		"GOGC                          keep 400 (set by serve)  [detected]",
 		"Config file\n  database:\n    max_conns: 12\n  transactions:\n    parallel_fields: 3\n",
 		"Database URL: add to the query string of database.url\n  jit=off\n",
+		"\nMeasured\n  a table\n\nSuggestions\n",
 		"pdbq_db_pool_empty_acquire_wait_seconds_total",
 	} {
 		if !strings.Contains(out, want) {
