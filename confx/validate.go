@@ -2,9 +2,11 @@ package confx
 
 import (
 	"fmt"
+	"maps"
 	"net"
 	"net/url"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/suprbdev/pdbcore/auth"
@@ -128,6 +130,59 @@ func ValidateIdentity(a Auth, r Roles, c Claims) []string {
 		}
 	}
 	return errs
+}
+
+// ValidateRequestSettings checks the request_settings section against the
+// claims section: every header is a valid header name listed once (header
+// names are case-insensitive), and every target passes
+// pgexec.ValidateSetting and is set by one entry only.
+func ValidateRequestSettings(rs RequestSettings, c Claims) []string {
+	var errs []string
+	add := func(format string, args ...any) { errs = append(errs, fmt.Sprintf(format, args...)) }
+	targets := map[string]string{}
+	target := func(path, setting string) {
+		if err := pgexec.ValidateSetting(setting, c.Prefix, c.JSONSetting); err != nil {
+			add("%s: %v", path, err)
+			return
+		}
+		key := strings.ToLower(setting)
+		if prev, ok := targets[key]; ok {
+			add("%s: setting %q is already set by %s", path, setting, prev)
+			return
+		}
+		targets[key] = path
+	}
+	headers := map[string]string{}
+	for _, h := range slices.Sorted(maps.Keys(rs.Headers)) {
+		path := "request_settings.headers." + h
+		if !validHeaderName(h) {
+			add("request_settings.headers: %q is not a header name", h)
+			continue
+		}
+		key := strings.ToLower(h)
+		if prev, ok := headers[key]; ok {
+			add("%s: the same header as %s", path, prev)
+			continue
+		}
+		headers[key] = path
+		target(path, rs.Headers[h])
+	}
+	for _, s := range slices.Sorted(maps.Keys(rs.Static)) {
+		target("request_settings.static."+s, s)
+	}
+	return errs
+}
+
+// validHeaderName reports whether s is an HTTP field name (an RFC 9110
+// token).
+func validHeaderName(s string) bool {
+	for _, r := range s {
+		ok := (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || strings.ContainsRune("!#$%&'*+-.^_`|~", r)
+		if !ok {
+			return false
+		}
+	}
+	return s != ""
 }
 
 // IdentityWarnings returns the startup warnings for a valid identity

@@ -375,3 +375,34 @@ func TestApplyIdentityRejectsBadClaimsSetting(t *testing.T) {
 		}
 	}
 }
+
+func TestApplyIdentitySettings(t *testing.T) {
+	tx := &fakeTx{}
+	id := Identity{
+		Role:              "app_user",
+		Claims:            map[string]any{"sub": "u1"},
+		ClaimsPrefix:      "jwt.claims",
+		ClaimsJSONSetting: "request.jwt.claims",
+		Settings:          map[string]string{"timezone": "Europe/Paris", "app.locale": "fr"},
+	}
+	if err := ApplyIdentity(context.Background(), tx, id); err != nil {
+		t.Fatal(err)
+	}
+	want := claimsSQL + ` [{app.locale,timezone,jwt.claims.sub,request.jwt.claims}, {fr,Europe/Paris,u1,{"sub":"u1"}}]`
+	if len(tx.stmts) != 2 || tx.stmts[0] != `SET LOCAL ROLE "app_user"` || tx.stmts[1] != want {
+		t.Fatalf("stmts = %q, want the role then %q", tx.stmts, want)
+	}
+}
+
+func TestIdentityRejectsBadSettings(t *testing.T) {
+	for _, name := range []string{"role", "statement_timeout", "jwt.claims.sub", "request.jwt.claims"} {
+		id := Identity{ClaimsPrefix: "jwt.claims", ClaimsJSONSetting: "request.jwt.claims", Settings: map[string]string{name: "x"}}
+		tx := &fakeTx{}
+		if err := ApplyIdentity(context.Background(), tx, id); err == nil || len(tx.stmts) != 0 {
+			t.Errorf("ApplyIdentity %q: err = %v, stmts = %q", name, err, tx.stmts)
+		}
+		if _, err := newBatchPlan(TxOptions{RLS: true}, id); err == nil {
+			t.Errorf("newBatchPlan %q accepted", name)
+		}
+	}
+}

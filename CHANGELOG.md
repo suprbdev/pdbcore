@@ -12,8 +12,27 @@ becomes the release notes of the next tag.
 
 ## [Unreleased]
 
+### Added
+
+- `pgexec.Identity.Settings`: further transaction-local settings
+  (`app.locale`, `timezone`) applied with the role and claims by `RunTx`,
+  `QueryTx` and `ApplyIdentity`. `pgexec.ValidateSetting` refuses names that
+  change the role, the claims or a limit.
+- `confx.RequestSettings` (`request_settings.headers`,
+  `request_settings.static`) with `ValidateRequestSettings` and
+  `RequestSettings.FromRequest`: an allowlist copying request headers and
+  fixed values into settings.
+- `confx.Load` decodes `map[string]string` keys containing dots from
+  environment variables and nested YAML as well as from quoted keys.
+- `smarttags.Tags.Filterable` and `Sortable`: `@filterable` / `@sortable` or
+  the V5 `+filterBy` / `+orderBy`, for the products' opt-in modes.
+- `smartcomments/catalog.Index.ExactEnumName`: the V5 `@enumName` of an
+  `@enum` table, the exact name of its enum type.
+
 ### Changed
 
+- `pgexec.ApplyIdentity` and `RunTx` report a failed settings statement as
+  `set identity: ...` (was `set claims: ...`), as `QueryTx` does.
 - `smarttags`: the PostGraphile V5 token `@behavior -*` is a bare `@omit`: it
   hides the table, column, constraint or function, which used to be exposed
   with a warning. Later `+` tokens do not re-enable parts of the object
@@ -22,13 +41,6 @@ becomes the release notes of the next tag.
   `+orderBy` as unknown. A known positive token that an earlier `-*`,
   `-filterBy` or `-orderBy` cancels is reported with the new kind
   `OverriddenBehavior`.
-
-### Added
-
-- `smarttags.Tags.Filterable` and `Sortable`: `@filterable` / `@sortable` or
-  the V5 `+filterBy` / `+orderBy`, for the products' opt-in modes.
-- `smartcomments/catalog.Index.ExactEnumName`: the V5 `@enumName` of an
-  `@enum` table, the exact name of its enum type.
 
 ## [0.19.2] - 2026-12-19
 

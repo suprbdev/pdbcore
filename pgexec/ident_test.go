@@ -76,3 +76,25 @@ func TestValidateClaimsSetting(t *testing.T) {
 		}
 	}
 }
+
+func TestValidateSetting(t *testing.T) {
+	for _, name := range []string{"app.locale", "app.media.url", "_x.y1", "timezone", "TimeZone", "lc_time", "application_name", "jwt.claimsx", "jwt.other"} {
+		if err := ValidateSetting(name, "jwt.claims", "request.jwt.claims"); err != nil {
+			t.Errorf("%q: %v", name, err)
+		}
+	}
+	for _, name := range []string{
+		"", "role", "ROLE", "session_authorization", "statement_timeout", "lock_timeout", "transaction_timeout",
+		"search_path", "row_security", "work_mem", "client_encoding", "transaction_read_only", "locale",
+		"app.", ".locale", "app..locale", "app.1x", "app.lo-cale", "app.locale ", `app."x"`,
+		"plpgsql.check_asserts", "pg_stat_statements.track", "PgAudit.log",
+		"jwt.claims.user_id", "JWT.Claims.user_id", "jwt.claims.a.b", "request.jwt.claims", "Request.JWT.Claims",
+	} {
+		if err := ValidateSetting(name, "jwt.claims", "request.jwt.claims"); err == nil {
+			t.Errorf("%q accepted", name)
+		}
+	}
+	if err := ValidateSetting("jwt.claims.user_id", "", ""); err != nil {
+		t.Errorf("no claims settings configured: %v", err)
+	}
+}
