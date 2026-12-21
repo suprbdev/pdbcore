@@ -12,6 +12,12 @@ becomes the release notes of the next tag.
 
 ## [Unreleased]
 
+### Added
+
+- `pgexec.QueryConn`: `QueryTx` on a connection the caller holds.
+- `pgexec.TxOptions.Snapshot`: `RunTx`, `QueryTx` and `QueryConn` can read the
+  snapshot another transaction exported with `pg_export_snapshot()`.
+
 ## [0.24.0] - 2026-12-21
 
 ### Added

@@ -9,6 +9,7 @@ import (
 	"maps"
 	"slices"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -68,11 +69,29 @@ type TxOptions struct {
 	// back, at the cost of a second round trip. RunTx always works this
 	// way: fn runs before the commit.
 	ScanBeforeCommit bool
+	// Snapshot, when non-empty, makes the transaction read the snapshot
+	// another one exported with pg_export_snapshot() and that is still
+	// open. Isolation must be repeatable read or serializable.
+	Snapshot string
 	// Log receives the retry warning; nil uses slog.Default().
 	Log *slog.Logger
 	// Observer, when non-nil, is called after every attempt with its
 	// duration and error (see [Observer]).
 	Observer Observer
+}
+
+// snapshotSQL returns the statement importing o.Snapshot, or "" without one.
+func (o TxOptions) snapshotSQL() (string, error) {
+	if o.Snapshot == "" {
+		return "", nil
+	}
+	if o.Isolation != pgx.RepeatableRead && o.Isolation != pgx.Serializable {
+		return "", fmt.Errorf("a snapshot cannot be imported at isolation level %q", o.Isolation)
+	}
+	if strings.Trim(o.Snapshot, "0123456789ABCDEF-") != "" {
+		return "", fmt.Errorf("invalid snapshot %q", o.Snapshot)
+	}
+	return "SET TRANSACTION SNAPSHOT '" + o.Snapshot + "'", nil
 }
 
 // RunTx begins a transaction with opts.Isolation, applies the identity (RLS
@@ -102,11 +121,20 @@ func RunTx(ctx context.Context, db TxBeginner, opts TxOptions, id Identity, fn f
 }
 
 func runOnce(ctx context.Context, db TxBeginner, opts TxOptions, id Identity, fn func(q Querier) error) error {
+	snapshot, err := opts.snapshotSQL()
+	if err != nil {
+		return err
+	}
 	tx, err := db.BeginTx(ctx, pgx.TxOptions{IsoLevel: opts.Isolation})
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback(ctx) //nolint:errcheck // no-op after commit
+	if snapshot != "" {
+		if _, err := tx.Exec(ctx, snapshot, pgx.QueryExecModeSimpleProtocol); err != nil {
+			return err
+		}
+	}
 	if opts.RLS {
 		if err := ApplyIdentity(ctx, tx, id); err != nil {
 			return err
