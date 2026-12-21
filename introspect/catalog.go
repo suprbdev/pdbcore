@@ -16,7 +16,7 @@ import (
 // meaning. The cache layer refuses to load mismatched versions, and a
 // golden test of the field set (testdata/catalog_format.golden) fails until
 // it is bumped.
-const CatalogFormatVersion = 10
+const CatalogFormatVersion = 11
 
 // Catalog is the complete introspected model of the database. It is the only
 // input to API building, which keeps caching trivial and plugin transforms
@@ -539,10 +539,18 @@ type Enum struct {
 	TableBacked bool `json:"table_backed,omitempty"`
 }
 
+// Composite is a standalone composite type (CREATE TYPE ... AS).
 type Composite struct {
 	Schema string    `json:"schema"`
 	Name   string    `json:"name"`
 	Fields []*Column `json:"fields"`
+	// Comment is the type's COMMENT ON TYPE.
+	Comment string `json:"comment,omitempty"`
+	// ForeignKeys are logical: PostgreSQL has none on types, so introspection
+	// leaves them empty and catalog hooks add them (the foreignKey smart
+	// comment). A composite has no rows of its own, so only the direction
+	// from a value to the row it references is meaningful.
+	ForeignKeys []*ForeignKey `json:"foreign_keys,omitempty"`
 }
 
 // Volatility mirrors pg_proc.provolatile.

@@ -96,6 +96,7 @@ func (e *Enum) clone() *Enum {
 func (ct *Composite) clone() *Composite {
 	cp := *ct
 	cp.Fields = clonePtrs(ct.Fields, (*Column).clone)
+	cp.ForeignKeys = clonePtrs(ct.ForeignKeys, (*ForeignKey).clone)
 	return &cp
 }
 

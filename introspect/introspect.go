@@ -573,7 +573,8 @@ func readEnums(ctx context.Context, db Querier, schemas []string, cat *Catalog) 
 // PostgreSQL creates implicitly for every table and view.
 func readComposites(ctx context.Context, db Querier, schemas []string, cat *Catalog) error {
 	rows, err := db.Query(ctx, `
-		SELECT n.nspname, t.typname, a.attname, a.attnum,
+		SELECT n.nspname, t.typname, COALESCE(obj_description(t.oid, 'pg_type'), ''),
+		       a.attname, a.attnum,
 		       atn.nspname,
 		       m.typname,
 		       bn.nspname,
@@ -597,10 +598,10 @@ func readComposites(ctx context.Context, db Querier, schemas []string, cat *Cata
 	defer rows.Close()
 	byKey := map[string]*Composite{}
 	for rows.Next() {
-		var schema, name, formatted string
+		var schema, name, comment, formatted string
 		var builtin, spatial bool
 		f := &Column{}
-		if err := rows.Scan(&schema, &name, &f.Name, &f.Position,
+		if err := rows.Scan(&schema, &name, &comment, &f.Name, &f.Position,
 			&f.TypeSchema, &f.PGType, &f.BaseTypeSchema, &f.IsArray, &f.Comment,
 			&f.Domain, &formatted, &builtin, &spatial); err != nil {
 			return err
@@ -609,7 +610,7 @@ func readComposites(ctx context.Context, db Querier, schemas []string, cat *Cata
 		key := schema + "." + name
 		comp := byKey[key]
 		if comp == nil {
-			comp = &Composite{Schema: schema, Name: name}
+			comp = &Composite{Schema: schema, Name: name, Comment: comment}
 			byKey[key] = comp
 			cat.Composites = append(cat.Composites, comp)
 		}

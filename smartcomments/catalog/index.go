@@ -2,7 +2,8 @@
 // indexes PostGraphile-style tags parsed from database COMMENTs and applies
 // the ones with a structural representation in the introspect.Catalog —
 // @omit on whole objects, @omit create/update/delete → privilege flags,
-// @primaryKey / @unique / @foreignKey synthesis, @notNull / @nullable, and
+// @primaryKey / @unique / @foreignKey synthesis (@foreignKey on composite
+// types too), @notNull / @nullable, and
 // @filterable / @sortable as a synthetic index. Products embed the Hook and
 // add their naming (InflectionHook) and surface (schema/API hook) halves on
 // top of the same Index.

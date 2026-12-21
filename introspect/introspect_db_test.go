@@ -728,6 +728,7 @@ func TestIntrospectDomainsLive(t *testing.T) {
 			n  int
 		)`,
 		`CREATE TYPE pdbcore_dom.comp AS (e pdbcore_dom.email, n int)`,
+		`COMMENT ON TYPE pdbcore_dom.comp IS 'An address.'`,
 		`CREATE FUNCTION pdbcore_dom.f(e pdbcore_dom.email, es pdbcore_dom.email[], o pdbcore_dom_other.arg)
 			RETURNS pdbcore_dom.small_positive LANGUAGE sql AS 'SELECT 1'`,
 		`CREATE FUNCTION pdbcore_dom.g() RETURNS TABLE (x pdbcore_dom.email, y int) LANGUAGE sql AS $$SELECT 'a@b'::pdbcore_dom.email, 1$$`,
@@ -795,7 +796,7 @@ func TestIntrospectDomainsLive(t *testing.T) {
 		t.Errorf("column es TypeSchema = %q", es.TypeSchema)
 	}
 	comp := cat.Composite("pdbcore_dom", "comp")
-	if comp == nil || comp.Fields[0].Domain != "pdbcore_dom.email" || comp.Fields[0].PGType != "text" || comp.Fields[1].Domain != "" {
+	if comp == nil || comp.Fields[0].Domain != "pdbcore_dom.email" || comp.Fields[0].PGType != "text" || comp.Fields[1].Domain != "" || comp.Comment != "An address." {
 		t.Errorf("composite = %+v", comp)
 	}
 	fns := map[string]*Function{}
