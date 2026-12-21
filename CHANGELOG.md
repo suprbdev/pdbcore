@@ -12,6 +12,24 @@ becomes the release notes of the next tag.
 
 ## [Unreleased]
 
+### Added
+
+- `pgexec.Identity.Settings`: further transaction-local settings
+  (`app.locale`, `timezone`) applied with the role and claims by `RunTx`,
+  `QueryTx` and `ApplyIdentity`. `pgexec.ValidateSetting` refuses names that
+  change the role, the claims or a limit.
+- `confx.RequestSettings` (`request_settings.headers`,
+  `request_settings.static`) with `ValidateRequestSettings` and
+  `RequestSettings.FromRequest`: an allowlist copying request headers and
+  fixed values into settings.
+- `confx.Load` decodes `map[string]string` keys containing dots from
+  environment variables and nested YAML as well as from quoted keys.
+
+### Changed
+
+- `pgexec.ApplyIdentity` and `RunTx` report a failed settings statement as
+  `set identity: ...` (was `set claims: ...`), as `QueryTx` does.
+
 ## [0.19.2] - 2026-12-19
 
 ### Changed

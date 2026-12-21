@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
+	"slices"
 	"sort"
 	"time"
 
@@ -45,6 +47,11 @@ type Identity struct {
 	// request.jwt.claims; it must pass ValidateClaimsSetting. Empty sets
 	// no JSON setting.
 	ClaimsJSONSetting string
+	// Settings are further transaction-local settings, name to value, such
+	// as app.locale or timezone. They are applied with set_config after
+	// the role switch and before the claims. Every name must pass
+	// ValidateSetting, so they can change neither the role nor the claims.
+	Settings map[string]string
 }
 
 // TxOptions controls RunTx and QueryTx.
@@ -53,7 +60,8 @@ type TxOptions struct {
 	// MaxRetries re-runs the whole transaction after a serialization
 	// failure or deadlock (SQLSTATE 40001/40P01), no backoff.
 	MaxRetries int
-	// RLS enables the SET LOCAL ROLE + set_config claims step.
+	// RLS enables the SET LOCAL ROLE + set_config step (claims and
+	// Identity.Settings).
 	RLS bool
 	// ScanBeforeCommit (QueryTx only) holds COMMIT back until every
 	// Stmt.Scan has returned nil, so a Scan error rolls the statements
@@ -110,13 +118,13 @@ func runOnce(ctx context.Context, db TxBeginner, opts TxOptions, id Identity, fn
 	return tx.Commit(ctx)
 }
 
-// ApplyIdentity switches role and exposes claims inside an open transaction:
-// SET LOCAL ROLE, then every claim in a single set_config statement
-// (claimsSQL). It uses transaction-local settings exclusively (never SET)
+// ApplyIdentity switches role and exposes settings and claims inside an open
+// transaction: SET LOCAL ROLE, then every setting and claim in a single
+// set_config statement (claimsSQL). It uses transaction-local settings exclusively (never SET)
 // so pooled connections cannot leak request identity across requests once
 // the connection is reused.
 func ApplyIdentity(ctx context.Context, tx Querier, id Identity) error {
-	keys, vals, err := claimSettings(id)
+	keys, vals, err := identitySettings(id)
 	if err != nil {
 		return err
 	}
@@ -132,32 +140,32 @@ func ApplyIdentity(ctx context.Context, tx Querier, id Identity) error {
 		return nil
 	}
 	if _, err := tx.Exec(ctx, claimsSQL, keys, vals); err != nil {
-		return fmt.Errorf("set claims: %w", err)
+		return fmt.Errorf("set identity: %w", err)
 	}
 	return nil
 }
 
-// claimsSQL applies every claim with transaction-local set_config in one
-// statement. $1 holds the setting names and $2 the values, as text arrays
-// of equal length (see claimSettings). The text is constant, so it is
-// prepared once per connection whatever the number of claims.
+// claimsSQL applies every setting and claim with transaction-local
+// set_config in one statement. $1 holds the setting names and $2 the
+// values, as text arrays of equal length (see identitySettings). The text is constant, so it is
+// prepared once per connection whatever the number of settings.
 const claimsSQL = `SELECT count(set_config(c.k, c.v, true)) FROM unnest($1::text[], $2::text[]) AS c(k, v)`
 
 // identitySQL is claimsSQL plus the role switch: $1 is the role, $2 and
-// $3 the claim names and values. set_config('role', r, true) is what SET
+// $3 the setting names and values. set_config('role', r, true) is what SET
 // LOCAL ROLE executes (same membership check, same SQLSTATEs), with the
 // role passed as a bind parameter instead of a quoted identifier.
 const identitySQL = `SELECT set_config('role', $1, true), (SELECT count(set_config(c.k, c.v, true)) FROM unnest($2::text[], $3::text[]) AS c(k, v))`
 
-// claimSettings returns the set_config names and values for id: one
-// ClaimsPrefix + "." + key setting per claim, sorted by name, then the
+// identitySettings returns the set_config names and values for id: Settings
+// sorted by name, then one ClaimsPrefix + "." + key setting per claim, sorted by name, then the
 // ClaimsJSONSetting holding every claim as a JSON object. String values are
 // used verbatim and anything else is JSON-encoded; keys failing
 // [ValidClaimKey] and values that cannot be encoded are skipped. A prefix
 // failing [ValidateClaimsPrefix], a JSON setting failing
-// [ValidateClaimsSetting] and claims that cannot be encoded as one JSON
-// object are errors.
-func claimSettings(id Identity) (names, values []string, err error) {
+// [ValidateClaimsSetting], a Settings name failing [ValidateSetting] and
+// claims that cannot be encoded as one JSON object are errors.
+func identitySettings(id Identity) (names, values []string, err error) {
 	if err := ValidateClaimsPrefix(id.ClaimsPrefix); err != nil {
 		return nil, nil, err
 	}
@@ -165,6 +173,13 @@ func claimSettings(id Identity) (names, values []string, err error) {
 		if err := ValidateClaimsSetting(id.ClaimsJSONSetting); err != nil {
 			return nil, nil, err
 		}
+	}
+	for _, name := range slices.Sorted(maps.Keys(id.Settings)) {
+		if err := ValidateSetting(name, id.ClaimsPrefix, id.ClaimsJSONSetting); err != nil {
+			return nil, nil, err
+		}
+		names = append(names, name)
+		values = append(values, id.Settings[name])
 	}
 	if id.ClaimsPrefix != "" && len(id.Claims) > 0 {
 		keys := make([]string, 0, len(id.Claims))
@@ -174,8 +189,8 @@ func claimSettings(id Identity) (names, values []string, err error) {
 			}
 		}
 		sort.Strings(keys)
-		names = make([]string, 0, len(keys)+1)
-		values = make([]string, 0, len(keys)+1)
+		names = slices.Grow(names, len(keys)+1)
+		values = slices.Grow(values, len(keys)+1)
 		for _, k := range keys {
 			var val string
 			switch tv := id.Claims[k].(type) {

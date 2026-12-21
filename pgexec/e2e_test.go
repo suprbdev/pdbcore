@@ -302,3 +302,46 @@ func TestSavepointPartialCommit(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestIdentitySettings(t *testing.T) {
+	pool := testPool(t)
+	ctx := context.Background()
+	const read = `SELECT current_user::text, coalesce(current_setting('app.locale', true), ''), current_setting('timezone')`
+	type state struct{ user, locale, tz string }
+	scan := func(r pgx.Row) (s state, err error) { err = r.Scan(&s.user, &s.locale, &s.tz); return s, err }
+	conn, err := pool.Acquire(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before, err := scan(conn.QueryRow(ctx, read))
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn.Release()
+
+	id := pgexec.Identity{Role: "app_user", Settings: map[string]string{"app.locale": "fr'; --", "timezone": "Asia/Tokyo"}}
+	want := state{"app_user", "fr'; --", "Asia/Tokyo"}
+	var inTx, inBatch state
+	if err := pgexec.RunTx(ctx, pool, pgexec.TxOptions{RLS: true}, id, func(q pgexec.Querier) (err error) {
+		inTx, err = scan(q.QueryRow(ctx, read))
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := pgexec.QueryTx(ctx, pool, pgexec.TxOptions{RLS: true}, id,
+		pgexec.Stmt{SQL: read, Scan: func(r pgx.Row) (err error) { inBatch, err = scan(r); return err }}); err != nil {
+		t.Fatal(err)
+	}
+	if inTx != want || inBatch != want {
+		t.Fatalf("RunTx %+v, QueryTx %+v, want %+v", inTx, inBatch, want)
+	}
+	if after, err := scan(pool.QueryRow(ctx, read)); err != nil || after != before {
+		t.Fatalf("settings outlived the transaction: %+v (err %v), want %+v", after, err, before)
+	}
+
+	id.Settings = map[string]string{"timezone": "Not/AZone"}
+	err = pgexec.QueryTx(ctx, pool, pgexec.TxOptions{RLS: true}, id, pgexec.Stmt{SQL: "SELECT 1"})
+	if c := pgexec.Classify(err, pgexec.Prod); c.SQLState != "22023" || c.Class != pgexec.UserInput {
+		t.Fatalf("invalid time zone = %v (%+v)", err, c)
+	}
+}

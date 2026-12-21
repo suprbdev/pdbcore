@@ -8,6 +8,7 @@
 package confx
 
 import (
+	"net/http"
 	"strings"
 	"time"
 
@@ -76,6 +77,34 @@ type Roles struct {
 type Claims struct {
 	Prefix      string `koanf:"prefix" doc:"Namespace of the per-claim settings: claim user_id is current_setting('jwt.claims.user_id', true) with the default (PostGraphile's). Empty sets no per-claim settings."`
 	JSONSetting string `koanf:"json_setting" doc:"Setting that receives every claim as one JSON object ('{}' without credentials), e.g. request.jwt.claims (PostgREST's: current_setting('request.jwt.claims', true)::json->>'sub'). Empty sets none."`
+}
+
+// RequestSettings is the section copying allowlisted request headers and
+// fixed values into transaction-local settings.
+type RequestSettings struct {
+	Headers map[string]string `koanf:"headers" doc:"Request header to setting, e.g. {x-locale: app.locale, x-timezone: timezone}, read with current_setting('app.locale', true). Only listed headers are read; a missing or empty one sets nothing. Values are untrusted client input: never base a policy on them. Targets are dotted names outside claims.prefix and claims.json_setting, or application_name, default_text_search_config, lc_monetary, lc_numeric, lc_time or timezone."`
+	Static  map[string]string `koanf:"static" doc:"Setting to fixed value applied to every request, e.g. {app.media_url: 'https://media.example.com'}. Same target names as headers."`
+}
+
+// FromRequest returns the settings the configured headers of r set, setting
+// to value: the first value of each listed header, leaving out missing and
+// empty ones. It is nil when there are none. Static is not included.
+func (rs RequestSettings) FromRequest(r *http.Request) map[string]string {
+	var out map[string]string
+	for header, setting := range rs.Headers {
+		v := r.Header.Get(header)
+		if strings.EqualFold(header, "Host") {
+			v = r.Host
+		}
+		if v == "" {
+			continue
+		}
+		if out == nil {
+			out = make(map[string]string, len(rs.Headers))
+		}
+		out[setting] = v
+	}
+	return out
 }
 
 // DefaultClaimsPrefix is the default claims.prefix, PostGraphile's
