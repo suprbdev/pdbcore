@@ -79,6 +79,10 @@ func (r *Report) WriteText(w io.Writer, product string) error {
 	for _, sec := range r.Sections {
 		fmt.Fprintf(&b, "\n%s\n", sec.Title)
 		for _, line := range sec.Lines {
+			if line == "" {
+				b.WriteString("\n")
+				continue
+			}
 			fmt.Fprintf(&b, "  %s\n", line)
 		}
 	}
