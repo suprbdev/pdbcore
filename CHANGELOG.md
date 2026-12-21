@@ -17,6 +17,13 @@ becomes the release notes of the next tag.
 - `pgexec.ReadConnectionLimits`: the server's `max_connections`, its reserved
   connections, the login role's connection limit and the connections in use.
   `PoolWarnings` names a pool larger than those limits.
+- `tune`: `Suggest` turns what `DetectHost` and `DetectServer` read, the
+  database's CPU count and the number of instances into suggested values for
+  `database.max_conns`, `GOMAXPROCS`, `GOGC`, `GOMEMLIMIT` and `jit`, for one of
+  four goals, each with its reason and whether it rests on something detected,
+  given or assumed. Products add their own settings to the `Report` before
+  writing it as text or JSON.
+- `memlimit.Values`: the values `FitLimit` sets for a memory limit.
 
 ## [0.26.0] - 2026-12-21
 

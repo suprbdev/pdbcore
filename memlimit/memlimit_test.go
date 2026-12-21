@@ -95,3 +95,21 @@ func TestCurrentGCPercent(t *testing.T) {
 		t.Errorf("GC percent = %d, want -1 when off", got)
 	}
 }
+
+func TestValues(t *testing.T) {
+	for _, tc := range []struct {
+		limit int64
+		want  int64
+		ok    bool
+	}{
+		{100 << 20, 0, false},
+		{128 << 20, 64 << 20, true},
+		{256 << 20, 192 << 20, true},
+		{1 << 30, 1<<30 - (1<<30)/5, true},
+	} {
+		got, gc, ok := Values(tc.limit)
+		if got != tc.want || ok != tc.ok || ok && gc != 400 {
+			t.Errorf("Values(%d) = %d, %d, %v, want %d, 400, %v", tc.limit, got, gc, ok, tc.want, tc.ok)
+		}
+	}
+}

@@ -75,6 +75,17 @@ func FitLimit(log *slog.Logger) bool {
 	return true
 }
 
+// Values returns the GOMEMLIMIT and GOGC values FitLimit sets for a container
+// memory limit in bytes when neither is set yet, and false when it sets none
+// because the limit is below 128 MiB.
+func Values(limit int64) (memLimit int64, gcPercent int, ok bool) {
+	want := fit(limit, settings{memLimit: math.MaxInt64, gcPercent: defaultGCPercent}, false, false)
+	if want.memLimit == math.MaxInt64 {
+		return 0, 0, false
+	}
+	return want.memLimit, want.gcPercent, true
+}
+
 // settings are the runtime's memory limit in bytes and its GOGC value.
 type settings struct {
 	memLimit  int64
