@@ -4,6 +4,7 @@ import (
 	"reflect"
 	"testing"
 
+	"github.com/suprbdev/pdbcore/introspect"
 	"github.com/suprbdev/pdbcore/smartcomments/catalog"
 	"github.com/suprbdev/pdbcore/smarttags"
 	"github.com/suprbdev/pdbcore/testutil"
@@ -33,6 +34,18 @@ func TestCheck(t *testing.T) {
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("Check =\n%q\nwant\n%q", got, want)
+	}
+}
+
+func TestCheckKeptEnumTableOnce(t *testing.T) {
+	const comment = "@enum\n@behavior +* +nothing"
+	c := &introspect.Catalog{
+		Tables: []*introspect.Table{{Schema: "public", Name: "units", Comment: comment}},
+		Enums:  []*introspect.Enum{{Schema: "public", Name: "units", Comment: comment, TableBacked: true}},
+	}
+	got := catalog.Check(c, smarttags.Vocabulary{})
+	if len(got) != 1 || got[0].Kind != "table" || got[0].Token != "+nothing" {
+		t.Errorf("Check = %+v, want one finding on the table", got)
 	}
 }
 
