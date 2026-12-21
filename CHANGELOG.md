@@ -12,6 +12,8 @@ becomes the release notes of the next tag.
 
 ## [Unreleased]
 
+## [0.27.0] - 2026-12-21
+
 ### Added
 
 - `pgexec.ReadConnectionLimits`: the server's `max_connections`, its reserved
