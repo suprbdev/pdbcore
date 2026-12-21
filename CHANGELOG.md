@@ -28,9 +28,16 @@ becomes the release notes of the next tag.
   the V5 `+filterBy` / `+orderBy`, for the products' opt-in modes.
 - `smartcomments/catalog.Index.ExactEnumName`: the V5 `@enumName` of an
   `@enum` table, the exact name of its enum type.
+- `inflect.Input.ConstraintSchema` and `ConstraintTable`: the table
+  `Constraint` is declared on. `Table` is the referenced table when a forward
+  relation is named, so it cannot identify the constraint.
 
 ### Changed
 
+- **Breaking:** `smartcomments/catalog.Index.Constraint` takes the
+  constraint's table (`Constraint(schema, table, constraint)`) and
+  `Index.Constraints` is keyed by `schema.table.constraint`. For a foreign key
+  pass the referencing table.
 - `pgexec.ApplyIdentity` and `RunTx` report a failed settings statement as
   `set identity: ...` (was `set claims: ...`), as `QueryTx` does.
 - `smarttags`: the PostGraphile V5 token `@behavior -*` is a bare `@omit`: it
@@ -41,6 +48,13 @@ becomes the release notes of the next tag.
   `+orderBy` as unknown. A known positive token that an earlier `-*`,
   `-filterBy` or `-orderBy` cancels is reported with the new kind
   `OverriddenBehavior`.
+
+### Fixed
+
+- Smart comments on constraints that share a name across tables of one schema
+  no longer overwrite each other, including `@omit` and the
+  `|@fieldName` / `|@foreignFieldName` parts of identical `@foreignKey` values
+  ([#98](https://github.com/suprbdev/pdbcore/issues/98)).
 
 ## [0.19.2] - 2026-12-19
 

@@ -26,6 +26,13 @@ type Input struct {
 	Domain     string   // pg domain name
 	Value      string   // enum value
 	IsList     bool
+
+	// ConstraintSchema and ConstraintTable identify the table Constraint is
+	// declared on: the referencing table of a foreign key, in both relation
+	// directions. Constraint names are unique per table only, and Schema and
+	// Table may identify the referenced table instead.
+	ConstraintSchema string
+	ConstraintTable  string
 }
 
 // Next continues the chain; the last Next is the product's default inflector.

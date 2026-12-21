@@ -105,7 +105,7 @@ func TestViewKeysAndRelations(t *testing.T) {
 		t.Fatal("@notNull/@nullable not applied")
 	}
 	// The |@fieldName segments land in the index under the synthetic name.
-	tags := h.Index().Constraint("public", fk.Name)
+	tags := h.Index().Constraint("public", "metrics", fk.Name)
 	if tags.First("fieldName") != "owner" || tags.First("foreignFieldName") != "metrics" {
 		t.Fatalf("fk tags = %v", tags)
 	}
@@ -251,14 +251,60 @@ func TestIndexLookups(t *testing.T) {
 	if ix.Function("public", "search_posts").First("name") != "findPosts" || ix.Function("", "search_posts").First("name") != "findPosts" {
 		t.Fatal("function lookup")
 	}
-	if ix.Constraint("public", "posts_author_id_fkey").First("fieldName") != "writer" {
+	if ix.Constraint("public", "posts", "posts_author_id_fkey").First("fieldName") != "writer" {
 		t.Fatal("constraint lookup")
 	}
-	if ix.Constraint("public", "") != nil {
+	if ix.Constraint("public", "posts", "") != nil {
 		t.Fatal("empty constraint name must be nil")
 	}
 	if ix.Table("public", "users").First("name") != "customers" {
 		t.Fatal("Table tags")
+	}
+}
+
+func TestConstraintNameSharedByTables(t *testing.T) {
+	table := func(name, comment, fkComment, uniqueComment string) *introspect.Table {
+		return &introspect.Table{
+			Schema: "public", Name: name, Comment: comment,
+			Columns:     []*introspect.Column{{Name: "id"}, {Name: "a_id"}},
+			ForeignKeys: []*introspect.ForeignKey{{Name: "a_fk", Columns: []string{"a_id"}, RefSchema: "public", RefTable: "a", RefColumns: []string{"id"}, Comment: fkComment}},
+			Uniques:     []*introspect.Constraint{{Name: "a_key", Columns: []string{"a_id"}, Comment: uniqueComment}},
+		}
+	}
+	const logical = "@foreignKey (id) references a (id)"
+	cat := &introspect.Catalog{Tables: []*introspect.Table{
+		{Schema: "public", Name: "a", Columns: []*introspect.Column{{Name: "id"}}},
+		table("b", logical+"|@fieldName fromB", "@foreignFieldName bees", "@name b_key"),
+		table("c", logical+"|@fieldName fromC", "@foreignFieldName cees", "@name c_key"),
+		table("d", "", "", ""),
+		table("e", "", "@omit", "@omit"),
+	}}
+	h := catalog.New()
+	if err := h.TransformCatalog(context.Background(), cat); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, tc := range []struct{ table, constraint, tag, want string }{
+		{"b", "a_fk", "foreignFieldName", "bees"},
+		{"c", "a_fk", "foreignFieldName", "cees"},
+		{"d", "a_fk", "foreignFieldName", ""},
+		{"a", "a_fk", "foreignFieldName", ""},
+		{"b", "a_key", "name", "b_key"},
+		{"c", "a_key", "name", "c_key"},
+		{"d", "a_key", "name", ""},
+		{"b", logical, "fieldName", "fromB"},
+		{"c", logical, "fieldName", "fromC"},
+	} {
+		if got := h.Index().Constraint("public", tc.table, tc.constraint).First(tc.tag); got != tc.want {
+			t.Errorf("%s of %s.%s = %q, want %q", tc.tag, tc.table, tc.constraint, got, tc.want)
+		}
+	}
+	for name, want := range map[string]struct{ fks, uniques int }{"b": {2, 1}, "c": {2, 1}, "d": {1, 1}, "e": {0, 0}} {
+		tbl := cat.Table("public", name)
+		if len(tbl.ForeignKeys) != want.fks || len(tbl.Uniques) != want.uniques {
+			t.Errorf("table %s: %d foreign keys and %d uniques, want %d and %d",
+				name, len(tbl.ForeignKeys), len(tbl.Uniques), want.fks, want.uniques)
+		}
 	}
 }
 

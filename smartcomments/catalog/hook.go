@@ -180,7 +180,7 @@ func (h *Hook) applyTableCatalogTags(c *introspect.Catalog, t *introspect.Table,
 
 	uniques := t.Uniques[:0]
 	for _, u := range t.Uniques {
-		if _, everything := h.idx.Constraints[t.Schema+"."+u.Name].Omits(); everything {
+		if _, everything := h.idx.Constraint(t.Schema, t.Name, u.Name).Omits(); everything {
 			continue // drop the lookup; filterability persists via the backing index
 		}
 		uniques = append(uniques, u)
@@ -189,7 +189,7 @@ func (h *Hook) applyTableCatalogTags(c *introspect.Catalog, t *introspect.Table,
 
 	fks := t.ForeignKeys[:0]
 	for _, fk := range t.ForeignKeys {
-		if _, everything := h.idx.Constraints[t.Schema+"."+fk.Name].Omits(); everything {
+		if _, everything := h.idx.Constraint(t.Schema, t.Name, fk.Name).Omits(); everything {
 			continue // both relation directions and relation filters disappear
 		}
 		fks = append(fks, fk)
@@ -203,7 +203,7 @@ var fkRe = regexp.MustCompile(`(?i)^\(([^)]+)\)\s+references\s+(?:([\w$]+)\.)?([
 // parseForeignKey parses a @foreignKey value into a logical ForeignKey.
 // Trailing "|@fieldName x|@foreignFieldName y" segments name the generated
 // relation fields (the synthetic constraint cannot carry its own comment);
-// they are recorded in the Index under the synthetic constraint name.
+// they are recorded in the Index under t and the synthetic constraint name.
 func (h *Hook) parseForeignKey(c *introspect.Catalog, t *introspect.Table, v string) *introspect.ForeignKey {
 	warn := func(reason string) *introspect.ForeignKey {
 		h.log.Warn("smart-comments: @foreignKey ignored: "+reason,
@@ -243,7 +243,7 @@ func (h *Hook) parseForeignKey(c *introspect.Catalog, t *introspect.Table, v str
 				tags[n] = append(tags[n], strings.TrimSpace(val))
 			}
 		}
-		h.idx.Constraints[t.Schema+"."+name] = tags
+		h.idx.Constraints[constraintKey(t.Schema, t.Name, name)] = tags
 	}
 	return fk
 }
