@@ -29,7 +29,7 @@ type Index struct {
 	DomainsBy   map[string]smarttags.Tags // "domain"
 	Functions   map[string]smarttags.Tags // "schema.function"
 	FunctionsBy map[string]smarttags.Tags // "function"
-	Constraints map[string]smarttags.Tags // "schema.constraint"
+	Constraints map[string]smarttags.Tags // "schema.table.constraint"
 }
 
 // BuildIndex parses and indexes the smart tags of every commented object.
@@ -67,12 +67,12 @@ func BuildIndex(c *introspect.Catalog) *Index {
 		}
 		for _, fk := range t.ForeignKeys {
 			if tags, _ := smarttags.Parse(fk.Comment); tags != nil {
-				ix.Constraints[t.Schema+"."+fk.Name] = tags
+				ix.Constraints[constraintKey(t.Schema, t.Name, fk.Name)] = tags
 			}
 		}
 		for _, u := range t.Uniques {
 			if tags, _ := smarttags.Parse(u.Comment); tags != nil {
-				ix.Constraints[t.Schema+"."+u.Name] = tags
+				ix.Constraints[constraintKey(t.Schema, t.Name, u.Name)] = tags
 			}
 		}
 	}
@@ -132,13 +132,15 @@ func (ix *Index) Function(schema, name string) smarttags.Tags {
 	return lookup(ix.Functions, ix.FunctionsBy, schema, name)
 }
 
-// Constraint resolves a constraint's tags; constraints are always
-// schema-qualified. Empty name → nil.
-func (ix *Index) Constraint(schema, constraint string) smarttags.Tags {
+// Constraint resolves the tags of a constraint of schema.table, the table it
+// is declared on: for a foreign key the referencing table, never the
+// referenced one. PostgreSQL constraint names are unique per table only, so
+// there is no schema-less fallback. Empty name → nil.
+func (ix *Index) Constraint(schema, table, constraint string) smarttags.Tags {
 	if constraint == "" {
 		return nil
 	}
-	return ix.Constraints[schema+"."+constraint]
+	return ix.Constraints[constraintKey(schema, table, constraint)]
 }
 
 // RenamedTable returns the @name of a table, or the table itself.
@@ -167,3 +169,7 @@ func (ix *Index) RenamedColumns(schema, table string, cols []string) []string {
 }
 
 func tableKey(schema, name string) string { return schema + "." + name }
+
+func constraintKey(schema, table, name string) string {
+	return tableKey(schema, table) + "." + name
+}
