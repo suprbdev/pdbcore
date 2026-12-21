@@ -16,7 +16,7 @@ import (
 // meaning. The cache layer refuses to load mismatched versions, and a
 // golden test of the field set (testdata/catalog_format.golden) fails until
 // it is bumped.
-const CatalogFormatVersion = 11
+const CatalogFormatVersion = 12
 
 // Catalog is the complete introspected model of the database. It is the only
 // input to API building, which keeps caching trivial and plugin transforms
@@ -333,6 +333,18 @@ type Column struct {
 	// the resolved base type. Empty for a column whose type involves no
 	// domain.
 	Domain string `json:"domain,omitempty"`
+	// Unique reports that the database keeps the column's non-NULL values
+	// distinct: no two rows a scan of the relation returns hold equal ones,
+	// at any point in a transaction. It takes a valid, immediate unique
+	// index on the column alone, without a predicate and comparing with the
+	// column's own collation and default operator class; a deferrable key,
+	// and any key of an inheritance parent, whose children it does not
+	// cover, do not count. Unlike PrimaryKey and Uniques, which smart tags
+	// can declare on a view, it only ever states what is enforced.
+	Unique bool `json:"unique,omitempty"`
+	// NondeterministicCollation reports a column whose collation can treat
+	// strings that differ as equal (case-insensitive ones, for example).
+	NondeterministicCollation bool `json:"nondeterministic_collation,omitempty"`
 }
 
 // GeneratedKind distinguishes the two kinds of identity column from stored

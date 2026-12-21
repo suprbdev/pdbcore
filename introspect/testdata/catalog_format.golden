@@ -1,4 +1,4 @@
-format_version 11
+format_version 12
 Catalog format_version int
 Catalog server_version string
 Catalog server_version_num int
@@ -38,6 +38,8 @@ Column spatial,omitempty *introspect.SpatialType
 Column sql_type,omitempty string
 Column base_type_schema,omitempty string
 Column domain,omitempty string
+Column unique,omitempty bool
+Column nondeterministic_collation,omitempty bool
 SpatialType subtype introspect.SpatialSubtype
 SpatialType srid int
 SpatialType has_z bool
