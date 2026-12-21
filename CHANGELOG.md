@@ -12,6 +12,8 @@ becomes the release notes of the next tag.
 
 ## [Unreleased]
 
+## [0.21.0] - 2026-12-21
+
 ### Added
 
 - `@behavior +*` (PostGraphile V5) on an `@enum` table keeps the table and the
