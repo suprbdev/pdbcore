@@ -176,6 +176,7 @@ func Load(envPrefix, path string, dst any, opts ...LoadOption) error {
 	}
 	err := k.UnmarshalWithConf("", dst, koanf.UnmarshalConf{DecoderConfig: &mapstructure.DecoderConfig{
 		DecodeHook: mapstructure.ComposeDecodeHookFunc(
+			flattenStringMap,
 			mapstructure.StringToTimeDurationHookFunc(),
 			mapstructure.TextUnmarshallerHookFunc()),
 		WeaklyTypedInput: true,
@@ -185,6 +186,47 @@ func Load(envPrefix, path string, dst any, opts ...LoadOption) error {
 		return fmt.Errorf("config: %w", err)
 	}
 	return nil
+}
+
+var stringMapType = reflect.TypeOf(map[string]string(nil))
+
+// flattenStringMap is the decode hook of map[string]string fields. Their
+// keys may contain dots, which environment variables and nested YAML spell
+// as nested maps ({app: {locale: en}} for app.locale): those are joined
+// back, winning over the same key spelt with dots, so the environment
+// overrides the file. Scalars keep their YAML spelling (true, not 1).
+func flattenStringMap(_, to reflect.Type, data any) (any, error) {
+	m, ok := data.(map[string]any)
+	if !ok || to != stringMapType {
+		return data, nil
+	}
+	out := map[string]string{}
+	var walk func(m map[string]any, prefix string) error
+	walk = func(m map[string]any, prefix string) error {
+		for k, v := range m {
+			switch reflect.ValueOf(v).Kind() {
+			case reflect.Map:
+			case reflect.Slice:
+				return fmt.Errorf("%s: want a single value, not a list", prefix+k)
+			case reflect.Invalid:
+				out[prefix+k] = ""
+			default:
+				out[prefix+k] = fmt.Sprint(v)
+			}
+		}
+		for k, v := range m {
+			if sub, ok := v.(map[string]any); ok {
+				if err := walk(sub, prefix+k+"."); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	}
+	if err := walk(m, ""); err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
 // EnvKeyMapper maps PREFIX_SERVER_MAX__DEPTH -> server.max_depth: the prefix

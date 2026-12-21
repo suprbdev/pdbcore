@@ -68,8 +68,8 @@ var ErrRollback = errors.New("pgexec: rollback requested")
 // set_config (the role through set_config('role', ...), which is what SET
 // LOCAL ROLE runs), so it ends with the transaction on every path: commit,
 // statement error, Scan error, cancellation. The role must pass
-// [ValidRole]; an invalid role fails before anything is sent. Claims are
-// encoded as in [ApplyIdentity].
+// [ValidRole]; an invalid role fails before anything is sent. Settings and
+// claims are encoded as in [ApplyIdentity].
 //
 // Once a statement fails PostgreSQL skips the rest of the batch, so later
 // Scan callbacks are not called. The first error is returned: a Scan error
@@ -134,7 +134,7 @@ func newBatchPlan(opts TxOptions, id Identity) (*batchPlan, error) {
 	if !opts.RLS {
 		return p, nil
 	}
-	names, values, err := claimSettings(id)
+	names, values, err := identitySettings(id)
 	if err != nil {
 		return nil, err
 	}

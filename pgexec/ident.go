@@ -2,6 +2,8 @@ package pgexec
 
 import (
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 )
 
@@ -58,6 +60,45 @@ func ValidateClaimsSetting(name string) error {
 		return fmt.Errorf("invalid claims setting %q: use a dotted name such as %q", name, "request.jwt.claims")
 	}
 	return validateSettingName("claims setting", name, "request.jwt.claims")
+}
+
+// builtinSettings are the server's own settings, in lower case, that
+// Identity.Settings may assign: they change how values are formatted or
+// labelled, not who the request runs as or how much it may consume.
+var builtinSettings = map[string]bool{
+	"application_name": true, "default_text_search_config": true,
+	"lc_monetary": true, "lc_numeric": true, "lc_time": true,
+	"timezone": true,
+}
+
+// ValidateSetting checks a name of Identity.Settings, whose values may come
+// from the client: either a custom dotted setting under the rules of
+// ValidateClaimsSetting, or one of application_name,
+// default_text_search_config, lc_monetary, lc_numeric, lc_time and
+// timezone. Any other server setting (role, session_authorization,
+// search_path, row_security, statement_timeout, ...) is refused, and so is
+// a name that would overwrite the claims: one under claimsPrefix or equal
+// to claimsJSONSetting (either may be empty). Setting names are
+// case-insensitive.
+func ValidateSetting(name, claimsPrefix, claimsJSONSetting string) error {
+	lower := strings.ToLower(name)
+	if !strings.Contains(name, ".") {
+		if !builtinSettings[lower] {
+			return fmt.Errorf("setting %q is not allowed: use a dotted name such as %q, or one of %s",
+				name, "app.locale", strings.Join(slices.Sorted(maps.Keys(builtinSettings)), ", "))
+		}
+		return nil
+	}
+	if err := validateSettingName("setting", name, "app.locale"); err != nil {
+		return err
+	}
+	if claimsPrefix != "" && strings.HasPrefix(lower, strings.ToLower(claimsPrefix)+".") {
+		return fmt.Errorf("setting %q is not allowed: it lies under the claims prefix %q", name, claimsPrefix)
+	}
+	if claimsJSONSetting != "" && strings.EqualFold(name, claimsJSONSetting) {
+		return fmt.Errorf("setting %q is not allowed: it is the claims JSON setting", name)
+	}
+	return nil
 }
 
 func validateSettingName(what, name, example string) error {
