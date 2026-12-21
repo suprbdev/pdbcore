@@ -9,19 +9,19 @@ import (
 // connection's login role sees them.
 type ConnectionLimits struct {
 	// MaxConnections is the server's max_connections.
-	MaxConnections int
+	MaxConnections int `json:"max_connections"`
 	// Reserved are the connections kept for superusers and for roles with
 	// pg_use_reserved_connections (superuser_reserved_connections plus,
 	// from PostgreSQL 16, reserved_connections).
-	Reserved int
+	Reserved int `json:"reserved"`
 	// RoleLimit is the login role's CONNECTION LIMIT, -1 for none.
-	RoleLimit int
+	RoleLimit int `json:"role_limit"`
 	// InUse counts the client connections open on the server, this one
 	// included.
-	InUse int
+	InUse int `json:"in_use"`
 	// RoleInUse counts the client connections of the login role, this one
 	// included.
-	RoleInUse int
+	RoleInUse int `json:"role_in_use"`
 }
 
 const connectionLimitsSQL = `SELECT current_setting('max_connections')::int,
