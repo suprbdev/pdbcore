@@ -12,6 +12,8 @@ becomes the release notes of the next tag.
 
 ## [Unreleased]
 
+## [0.23.0] - 2026-12-21
+
 ### Added
 
 - `maxprocs`: `FitQuota` sets `GOMAXPROCS` to 1 under a cgroup CPU quota of one
