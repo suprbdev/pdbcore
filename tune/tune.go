@@ -206,7 +206,9 @@ const (
 var connsPerCPU = map[Goal]float64{Balanced: 1, Throughput: 2, Latency: 1.5, Small: 0.5}
 
 // Suggest returns the suggestions for in: the pool size, GOMAXPROCS, GOGC and
-// GOMEMLIMIT, and jit when the database could be read.
+// GOMEMLIMIT, and jit when the database could be read. Without the
+// database's CPU count the pool keeps its size unless the database's
+// connection limits call for a smaller one.
 func Suggest(in Input) *Report {
 	if in.Goal == "" {
 		in.Goal = Balanced
@@ -229,13 +231,17 @@ func Suggest(in Input) *Report {
 }
 
 func (r *Report) suggestPool(in Input, basis Basis) {
+	current, from := in.MaxConns, ""
+	if current <= 0 {
+		current, from = max(4, in.Host.NumCPU), "pgx default"
+	}
 	total := int(math.Ceil(float64(r.DBCPUs) * connsPerCPU[r.Goal]))
 	pool := max(minPool, ceilDiv(total, r.Replicas))
 	reason := fmt.Sprintf("%s per database CPU for %s: %d in all, over %s.",
 		plural(connsPerCPU[r.Goal], "connection"), r.Goal, total, plural(float64(r.Replicas), "instance"))
-	current, from := in.MaxConns, ""
-	if current <= 0 {
-		current, from = max(4, in.Host.NumCPU), "pgx default"
+	if basis == Assumed {
+		pool = current
+		reason = "The pool size follows from the database's CPU count: pass --db-cpus."
 	}
 	if s := in.Server; s != nil {
 		budget, why := connectionBudget(s.Limits)

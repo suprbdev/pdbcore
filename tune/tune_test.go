@@ -38,7 +38,7 @@ func TestSuggest(t *testing.T) {
 			name: "small container, nothing given",
 			in:   Input{Host: Host{NumCPU: 16, CPUQuota: 0.5, MemoryLimit: 256 << 20}, MaxConns: 10, Server: server(100, 5, 2, -1, true)},
 			want: map[string][2]string{
-				"database.max_conns": {"4", "assumed"},
+				"database.max_conns": {"10", "assumed"},
 				"GOMAXPROCS":         {"1", "detected"},
 				"GOGC":               {"400", "detected"},
 				"GOMEMLIMIT":         {"192MiB", "detected"},
@@ -73,11 +73,17 @@ func TestSuggest(t *testing.T) {
 			name: "database not read",
 			in:   Input{Goal: Small, Host: Host{NumCPU: 16, MemoryLimit: 1 << 30, GOGC: "300"}},
 			want: map[string][2]string{
-				"database.max_conns": {"2", "assumed"},
+				"database.max_conns": {"16", "assumed"},
 				"GOMAXPROCS":         {"2", "detected"},
 				"GOGC":               {"100", "detected"},
 				"GOMEMLIMIT":         {"819MiB", "detected"},
 			},
+		},
+		{
+			name:     "CPUs not given, database too small for the pool",
+			in:       Input{Host: Host{NumCPU: 4}, MaxConns: 10, Server: server(15, 2, 1, -1, false)},
+			want:     map[string][2]string{"database.max_conns": {"4", "detected"}},
+			warnings: []string{"database.max_conns 10 over 1 instance is 10 connections, above the 8"},
 		},
 		{
 			name:     "GOGC raised without a memory limit",

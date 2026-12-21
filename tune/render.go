@@ -54,7 +54,7 @@ func (r *Report) WriteText(w io.Writer, product string) error {
 			role = fmt.Sprintf("role connection limit %d", l.RoleLimit)
 		}
 		row(&b, "PostgreSQL", fmt.Sprintf("%s, max_connections %d (%d reserved), %s", s.Version, l.MaxConnections, l.Reserved, role))
-		row(&b, "", fmt.Sprintf("%d connections in use, %d of them by this role", l.InUse, l.RoleInUse))
+		row(&b, "", fmt.Sprintf("%s in use, %d of them by this role", plural(float64(l.InUse), "connection"), l.RoleInUse))
 		jit := "off"
 		if s.JIT {
 			jit = "on"
