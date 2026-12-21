@@ -345,3 +345,36 @@ func TestIdentitySettings(t *testing.T) {
 		t.Fatalf("invalid time zone = %v (%+v)", err, c)
 	}
 }
+
+func TestReadConnectionLimits(t *testing.T) {
+	pool := testPool(t)
+	ctx := context.Background()
+	var maxConns, reserved int
+	if err := pool.QueryRow(ctx, "SELECT current_setting('max_connections')::int, current_setting('superuser_reserved_connections')::int + coalesce(current_setting('reserved_connections', true)::int, 0)").Scan(&maxConns, &reserved); err != nil {
+		t.Fatal(err)
+	}
+	l, err := pgexec.ReadConnectionLimits(ctx, pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if l.MaxConnections != maxConns || l.Reserved != reserved || l.RoleLimit != -1 || l.InUse < 1 || l.RoleInUse < 1 || l.RoleInUse > l.InUse {
+		t.Errorf("limits = %+v, want max_connections %d, %d reserved, no role limit and this connection in use", l, maxConns, reserved)
+	}
+	if _, err := pool.Exec(ctx, "DROP ROLE IF EXISTS pdbcore_limited; CREATE ROLE pdbcore_limited LOGIN PASSWORD 'x' CONNECTION LIMIT 3"); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _, _ = pool.Exec(context.Background(), "DROP ROLE IF EXISTS pdbcore_limited") })
+	cfg := pool.Config().ConnConfig.Copy()
+	cfg.User, cfg.Password = "pdbcore_limited", "x"
+	conn, err := pgx.ConnectConfig(ctx, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close(ctx) }()
+	if l, err = pgexec.ReadConnectionLimits(ctx, conn); err != nil {
+		t.Fatal(err)
+	}
+	if l.RoleLimit != 3 || l.RoleInUse != 1 || l.Usable() != 3 {
+		t.Errorf("limited role: %+v, usable %d, want role limit 3, one connection in use, 3 usable", l, l.Usable())
+	}
+}
