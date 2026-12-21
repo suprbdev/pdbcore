@@ -12,6 +12,8 @@ becomes the release notes of the next tag.
 
 ## [Unreleased]
 
+## [0.25.0] - 2026-12-21
+
 ### Added
 
 - `pgexec.QueryConn`: `QueryTx` on a connection the caller holds.
