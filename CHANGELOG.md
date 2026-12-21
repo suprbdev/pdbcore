@@ -12,6 +12,8 @@ becomes the release notes of the next tag.
 
 ## [Unreleased]
 
+## [0.26.0] - 2026-12-21
+
 ### Added
 
 - `memlimit`: `FitLimit` sets `GOMEMLIMIT` to the cgroup memory limit less the
