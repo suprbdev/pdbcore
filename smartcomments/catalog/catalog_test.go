@@ -178,6 +178,48 @@ func TestOmitOnConstraints(t *testing.T) {
 	}
 }
 
+func TestBehaviorOmitAll(t *testing.T) {
+	const hide = "@behavior -* +select"
+	cat, _ := run(t, func(c *introspect.Catalog) {
+		c.Table("public", "metrics").Comment = hide
+		c.Table("public", "posts").ForeignKeys[0].Comment = hide
+		c.Table("public", "users").Uniques[0].Comment = hide
+		for _, f := range c.Functions {
+			if f.Name == "search_posts" {
+				f.Comment = hide
+			}
+		}
+	})
+	if cat.Table("public", "metrics") != nil {
+		t.Error("@behavior -* table must vanish")
+	}
+	if len(cat.Table("public", "posts").ForeignKeys) != 0 {
+		t.Error("@behavior -* on an FK must drop it")
+	}
+	if len(cat.Table("public", "users").Uniques) != 0 {
+		t.Error("@behavior -* on a unique constraint must drop it")
+	}
+	for _, f := range cat.Functions {
+		if f.Name == "search_posts" {
+			t.Error("@behavior -* function must vanish")
+		}
+	}
+}
+
+func TestExactEnumName(t *testing.T) {
+	cat := &introspect.Catalog{Enums: []*introspect.Enum{
+		{Schema: "app", Name: "place_type", Comment: "@enum\n@name kind\n@enumName PlaceTypeKey", TableBacked: true},
+		{Schema: "app", Name: "mood", Comment: "@name feeling"},
+	}}
+	ix := catalog.BuildIndex(cat)
+	if a, b := ix.ExactEnumName("app", "place_type"), ix.ExactEnumName("", "place_type"); a != "PlaceTypeKey" || b != "PlaceTypeKey" {
+		t.Errorf("ExactEnumName = %q, %q, want PlaceTypeKey", a, b)
+	}
+	if got := ix.ExactEnumName("app", "mood"); got != "" {
+		t.Errorf("ExactEnumName without @enumName = %q", got)
+	}
+}
+
 func TestIndexLookups(t *testing.T) {
 	cat := testutil.FixtureCatalog()
 	cat.Table("public", "users").Comment = "@name customers\nA customer."

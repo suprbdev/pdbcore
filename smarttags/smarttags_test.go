@@ -108,9 +108,46 @@ func TestOmits(t *testing.T) {
 		t.Errorf("deprecated spellings: actions = %v, want %v", actions, want)
 	}
 
+	for _, comment := range []string{
+		"@behavior -*",
+		"@behavior -* +select",
+		"@behavior +select, -*",
+		"@behavior -*\n@behavior +* +filterBy",
+	} {
+		tags, _ = Parse(comment)
+		if _, everything := tags.Omits(); !everything {
+			t.Errorf("%q must omit everything", comment)
+		}
+	}
+	tags, _ = Parse("@behavior +* -resource:*")
+	if actions, everything := tags.Omits(); everything || len(actions) != 0 {
+		t.Errorf("+* and scoped wildcards must omit nothing: %v %v", actions, everything)
+	}
+
 	var nilTags Tags
 	if actions, everything := nilTags.Omits(); everything || len(actions) != 0 {
 		t.Error("nil Tags must omit nothing")
+	}
+}
+
+func TestOptIns(t *testing.T) {
+	cases := []struct {
+		comment              string
+		filterable, sortable bool
+	}{
+		{"", false, false},
+		{"@filterable", true, false},
+		{"@sortable", false, true},
+		{"@behavior +filterBy", true, false},
+		{"@behavior +orderBy", false, true},
+		{"@behavior -insert, FILTERBY\n@behavior orderby", true, true},
+		{"@behavior -filterBy -orderBy +select +filter +order", false, false},
+	}
+	for _, tc := range cases {
+		tags, _ := Parse(tc.comment)
+		if f, s := tags.Filterable(), tags.Sortable(); f != tc.filterable || s != tc.sortable {
+			t.Errorf("%q: filterable, sortable = %v, %v, want %v, %v", tc.comment, f, s, tc.filterable, tc.sortable)
+		}
 	}
 }
 
@@ -196,6 +233,37 @@ func TestCheck(t *testing.T) {
 	}
 }
 
+func TestCheckOverridden(t *testing.T) {
+	vocab := Vocabulary{Behavior: func(tok string) bool { return tok == "+aggregates" || tok == "-aggregates" }}
+	overridden := func(tok string) Issue { return Issue{Kind: OverriddenBehavior, Token: tok} }
+	unknown := func(tok string) Issue { return Issue{Kind: UnknownBehavior, Token: tok} }
+	cases := []struct {
+		comment string
+		want    []Issue
+	}{
+		{"@behavior -*", nil},
+		{"@behavior +filterBy +orderBy filterBy orderBy", nil},
+		{"@behavior +filterBy -*", nil},
+		{"@behavior +filterBy -filterBy", nil},
+		{"@behavior -filterBy +orderBy", nil},
+		{"@behavior -aggregates +aggregates", nil},
+		{"@omit\n@behavior +contract:public +filterBy", nil},
+		{"@behavior +*", []Issue{unknown("+*")}},
+		{"@behavior -* +select +*", []Issue{unknown("+select"), unknown("+*")}},
+		{"@behavior -* -insert\n@behavior +filterBy orderBy +aggregates +contract:public",
+			[]Issue{overridden("+filterBy"), overridden("orderBy"), overridden("+aggregates"), overridden("+contract:public")}},
+		{"@behavior -filterBy +filterBy +filterBy", []Issue{overridden("+filterBy")}},
+		{"@behavior -order +orderBy", []Issue{
+			{Kind: DeprecatedBehavior, Token: "-order", Use: "-orderBy"}, overridden("+orderBy")}},
+	}
+	for _, tc := range cases {
+		tags, _ := Parse(tc.comment)
+		if got := tags.Check(vocab); !reflect.DeepEqual(got, tc.want) {
+			t.Errorf("%q: Check = %+v, want %+v", tc.comment, got, tc.want)
+		}
+	}
+}
+
 func TestIssueMessage(t *testing.T) {
 	cases := []struct {
 		issue Issue
@@ -206,6 +274,7 @@ func TestIssueMessage(t *testing.T) {
 		{Issue{Kind: UnknownBehavior, Token: "-x"}, "unknown @behavior token ignored", []any{"token", "-x"}},
 		{Issue{Kind: DeprecatedBehavior, Token: "-order", Use: "-orderBy"}, "deprecated @behavior token",
 			[]any{"token", "-order", "use", "-orderBy"}},
+		{Issue{Kind: OverriddenBehavior, Token: "+orderBy"}, "overridden @behavior token ignored", []any{"token", "+orderBy"}},
 	}
 	for _, tc := range cases {
 		if got := tc.issue.Message(); got != tc.msg {

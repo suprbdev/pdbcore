@@ -114,6 +114,14 @@ func (ix *Index) Enum(schema, name string) smarttags.Tags {
 	return lookup(ix.Enums, ix.EnumsBy, schema, name)
 }
 
+// ExactEnumName returns the @enumName of an enum, PostGraphile V5's tag
+// naming the enum of an @enum table, or "" without one. It is the final type
+// name: use it as is, in preference to @name, which is a database name that
+// inflection still applies to.
+func (ix *Index) ExactEnumName(schema, name string) string {
+	return ix.Enum(schema, name).First("enumName")
+}
+
 // Domain resolves a domain's tags (schema-less fallback as Table).
 func (ix *Index) Domain(schema, name string) smarttags.Tags {
 	return lookup(ix.Domains, ix.DomainsBy, schema, name)

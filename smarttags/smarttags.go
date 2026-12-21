@@ -76,8 +76,10 @@ func (t Tags) All(name string) []string { return t[name] }
 // PostGraphile-V5-style @behavior tags contribute too: their negative tokens
 // map onto omit actions (-insert -> create, -update -> update, -delete ->
 // delete, -select -> read, -filterBy -> filter, -orderBy -> order, matched
-// case-insensitively). The deprecated -filter and -order still map to
-// filter and order (see [Tags.Check]); other tokens are ignored.
+// case-insensitively), and -* is a bare @omit. The deprecated -filter and
+// -order still map to filter and order (see [Tags.Check]); other tokens are
+// ignored. Unlike in PostGraphile, a later positive token never re-enables
+// what a negative one hides: "-* +select" omits everything.
 func (t Tags) Omits() (actions map[string]bool, everything bool) {
 	actions = map[string]bool{}
 	for _, v := range t["omit"] {
@@ -91,13 +93,41 @@ func (t Tags) Omits() (actions map[string]bool, everything bool) {
 	}
 	for _, v := range t["behavior"] {
 		for _, tok := range SplitList(v) {
-			if action, ok := behaviorOmits[strings.ToLower(tok)]; ok {
+			if tok == behaviorOmitAll {
+				everything = true
+			} else if action, ok := behaviorOmits[strings.ToLower(tok)]; ok {
 				actions[action] = true
 			}
 		}
 	}
 	return actions, everything
 }
+
+// Filterable reports whether the object opts in to filtering, for products'
+// opt-in modes: a @filterable tag or the PostGraphile V5 @behavior token
+// +filterBy (also filterBy). [Tags.Omits] still takes precedence.
+func (t Tags) Filterable() bool { return t.Has("filterable") || t.optsIn("filter") }
+
+// Sortable reports whether the object opts in to ordering, for products'
+// opt-in modes: a @sortable tag or the PostGraphile V5 @behavior token
+// +orderBy (also orderBy). [Tags.Omits] still takes precedence.
+func (t Tags) Sortable() bool { return t.Has("sortable") || t.optsIn("order") }
+
+// optsIn reports whether a @behavior token opts in to action (see
+// behaviorOptIns).
+func (t Tags) optsIn(action string) bool {
+	for _, v := range t["behavior"] {
+		for _, tok := range SplitList(v) {
+			if behaviorOptIns[strings.ToLower(tok)] == action {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// behaviorOmitAll is the @behavior token equivalent to a bare @omit.
+const behaviorOmitAll = "-*"
 
 // behaviorOmits maps negative @behavior tokens, lowercased, to @omit
 // actions.
@@ -112,6 +142,15 @@ var behaviorOmits = map[string]string{
 	"-order":    "order",
 }
 
+// behaviorOptIns maps positive @behavior tokens, lowercased, to the @omit
+// action they are the opposite of.
+var behaviorOptIns = map[string]string{
+	"+filterby": "filter",
+	"filterby":  "filter",
+	"+orderby":  "order",
+	"orderby":   "order",
+}
+
 // deprecatedBehaviors maps deprecated @behavior tokens, lowercased, to the
 // PostGraphile V5 token replacing them.
 var deprecatedBehaviors = map[string]string{
@@ -121,7 +160,8 @@ var deprecatedBehaviors = map[string]string{
 
 // Vocabulary is the set of @omit actions and @behavior tokens a product
 // honours, against which [Tags.Check] reports unknown ones. The omit
-// tokens of @behavior (see [Tags.Omits]) and the contract tokens (see
+// tokens of @behavior (see [Tags.Omits]), the opt-in tokens (see
+// [Tags.Filterable] and [Tags.Sortable]) and the contract tokens (see
 // [Tags.Contracts]) are always known.
 type Vocabulary struct {
 	// OmitActions lists the @omit actions honoured, matched
@@ -145,6 +185,10 @@ const (
 	// DeprecatedBehavior is an @behavior token still honoured under an old
 	// spelling; [Issue.Use] names the replacement.
 	DeprecatedBehavior
+	// OverriddenBehavior is a known positive @behavior token without effect
+	// because an earlier token hides what it would enable: any after -*,
+	// +filterBy after -filterBy, +orderBy after -orderBy.
+	OverriddenBehavior
 )
 
 // Issue is a token [Tags.Check] reports.
@@ -157,8 +201,8 @@ type Issue struct {
 }
 
 // Message is a short description of the issue for a log line:
-// "unknown @omit action ignored", "unknown @behavior token ignored" or
-// "deprecated @behavior token".
+// "unknown @omit action ignored", "unknown @behavior token ignored",
+// "deprecated @behavior token" or "overridden @behavior token ignored".
 func (i Issue) Message() string {
 	switch i.Kind {
 	case UnknownOmit:
@@ -167,6 +211,8 @@ func (i Issue) Message() string {
 		return "unknown @behavior token ignored"
 	case DeprecatedBehavior:
 		return "deprecated @behavior token"
+	case OverriddenBehavior:
+		return "overridden @behavior token ignored"
 	}
 	return "smart tag issue"
 }
@@ -184,8 +230,8 @@ func (i Issue) Attrs() []any {
 	return []any{"token", i.Token}
 }
 
-// Check reports the unknown @omit actions, unknown @behavior tokens and
-// deprecated @behavior tokens of t against v, in tag order and once per
+// Check reports the unknown @omit actions and the unknown, deprecated and
+// overridden @behavior tokens of t against v, in tag order and once per
 // distinct token.
 func (t Tags) Check(v Vocabulary) []Issue {
 	var issues []Issue
@@ -203,22 +249,32 @@ func (t Tags) Check(v Vocabulary) []Issue {
 			}
 		}
 	}
+	omitted, everything := map[string]bool{}, false
 	for _, val := range t["behavior"] {
 		for _, tok := range SplitList(val) {
-			if use := deprecatedBehaviors[strings.ToLower(tok)]; use != "" {
+			lower := strings.ToLower(tok)
+			if use := deprecatedBehaviors[lower]; use != "" {
 				add("behavior "+tok, Issue{Kind: DeprecatedBehavior, Token: tok, Use: use})
 			} else if !v.knows(tok) {
 				add("behavior "+tok, Issue{Kind: UnknownBehavior, Token: tok})
+			} else if tok[0] != '-' && (everything || omitted[behaviorOptIns[lower]]) {
+				add("behavior "+tok, Issue{Kind: OverriddenBehavior, Token: tok})
+			}
+			if tok == behaviorOmitAll {
+				everything = true
+			} else if action, ok := behaviorOmits[lower]; ok {
+				omitted[action] = true
 			}
 		}
 	}
 	return issues
 }
 
-// knows reports whether the @behavior token tok is honoured: an omit or
-// contract token, or one v.Behavior accepts.
+// knows reports whether the @behavior token tok is honoured: an omit,
+// opt-in or contract token, or one v.Behavior accepts.
 func (v Vocabulary) knows(tok string) bool {
-	if _, ok := behaviorOmits[strings.ToLower(tok)]; ok || isContractToken(tok) {
+	lower := strings.ToLower(tok)
+	if tok == behaviorOmitAll || behaviorOmits[lower] != "" || behaviorOptIns[lower] != "" || isContractToken(tok) {
 		return true
 	}
 	return v.Behavior != nil && v.Behavior(tok)

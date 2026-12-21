@@ -12,6 +12,24 @@ becomes the release notes of the next tag.
 
 ## [Unreleased]
 
+### Changed
+
+- `smarttags`: the PostGraphile V5 token `@behavior -*` is a bare `@omit`: it
+  hides the table, column, constraint or function, which used to be exposed
+  with a warning. Later `+` tokens do not re-enable parts of the object
+  (`-* +select` hides it too) and are logged as ignored.
+- `smarttags.Tags.Check` no longer reports the V5 tokens `+filterBy` and
+  `+orderBy` as unknown. A known positive token that an earlier `-*`,
+  `-filterBy` or `-orderBy` cancels is reported with the new kind
+  `OverriddenBehavior`.
+
+### Added
+
+- `smarttags.Tags.Filterable` and `Sortable`: `@filterable` / `@sortable` or
+  the V5 `+filterBy` / `+orderBy`, for the products' opt-in modes.
+- `smartcomments/catalog.Index.ExactEnumName`: the V5 `@enumName` of an
+  `@enum` table, the exact name of its enum type.
+
 ## [0.19.2] - 2026-12-19
 
 ### Changed
