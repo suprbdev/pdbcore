@@ -111,6 +111,12 @@ func TestBatchPlanRejects(t *testing.T) {
 	if _, err := newBatchPlan(TxOptions{Isolation: "chaos; DROP TABLE x"}, Identity{}); err == nil || !strings.HasPrefix(err.Error(), "invalid isolation level") {
 		t.Fatalf("invalid isolation err = %v", err)
 	}
+	if _, err := newBatchPlan(TxOptions{Snapshot: "00000003-0000001B-1"}, Identity{}); err == nil || !strings.HasPrefix(err.Error(), "a snapshot cannot be imported") {
+		t.Fatalf("snapshot at read committed err = %v", err)
+	}
+	if _, err := newBatchPlan(TxOptions{Isolation: pgx.RepeatableRead, Snapshot: "1'; DROP TABLE x"}, Identity{}); err == nil || !strings.HasPrefix(err.Error(), "invalid snapshot") {
+		t.Fatalf("invalid snapshot err = %v", err)
+	}
 }
 
 type noAcquire struct{ t *testing.T }

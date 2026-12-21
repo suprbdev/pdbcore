@@ -60,6 +60,8 @@ var ErrRollback = errors.New("pgexec: rollback requested")
 //     rolls back completely if any statement fails.
 //   - Any other opts.Isolation sends [BEGIN ISOLATION LEVEL ..., identity,
 //     stmts..., COMMIT]. A failure costs a second round trip for ROLLBACK.
+//   - opts.Snapshot adds a round trip before the batch, which begins the
+//     transaction and imports the snapshot.
 //   - opts.ScanBeforeCommit sends [BEGIN ..., identity, stmts...] and
 //     then COMMIT only after every Scan returned nil (two round trips), so
 //     a Scan error rolls the statements back.
@@ -87,6 +89,25 @@ var ErrRollback = errors.New("pgexec: rollback requested")
 // open after the batch, QueryTx rolls it back and returns
 // [ErrTxStillOpen].
 func QueryTx(ctx context.Context, db ConnAcquirer, opts TxOptions, id Identity, stmts ...Stmt) error {
+	return queryTx(ctx, opts, id, stmts, func(p *batchPlan) error {
+		pc, err := db.Acquire(ctx)
+		if err != nil {
+			return err
+		}
+		defer pc.Release()
+		return p.runOnce(ctx, pc.Conn(), stmts)
+	})
+}
+
+// QueryConn is [QueryTx] on a connection the caller holds, for running
+// several transactions without going back to the pool in between. conn must
+// not be in a transaction. It is closed when a failed transaction could not
+// be rolled back, as after a cancellation.
+func QueryConn(ctx context.Context, conn *pgx.Conn, opts TxOptions, id Identity, stmts ...Stmt) error {
+	return queryTx(ctx, opts, id, stmts, func(p *batchPlan) error { return p.runOnce(ctx, conn, stmts) })
+}
+
+func queryTx(ctx context.Context, opts TxOptions, id Identity, stmts []Stmt, run func(p *batchPlan) error) error {
 	p, err := newBatchPlan(opts, id)
 	if err != nil {
 		return err
@@ -100,7 +121,7 @@ func QueryTx(ctx context.Context, db ConnAcquirer, opts TxOptions, id Identity, 
 	}
 	for attempt := 0; ; attempt++ {
 		start := time.Now()
-		err := p.runOnce(ctx, db, stmts)
+		err := run(p)
 		observeAttempt(ctx, opts.Observer, OpQueryTx, attempt, start, err)
 		if err == nil || attempt >= opts.MaxRetries || !IsSerializationFailure(err) || ctx.Err() != nil {
 			return err
@@ -113,7 +134,9 @@ func QueryTx(ctx context.Context, db ConnAcquirer, opts TxOptions, id Identity, 
 // batchPlan is the fixed part of a QueryTx batch: everything except the
 // caller's statements.
 type batchPlan struct {
-	begin         string
+	begin string
+	// snapshot, when set, is sent with begin ahead of the batch.
+	snapshot      string
 	identity      string
 	identityArgs  []any
 	commitInBatch bool
@@ -131,6 +154,11 @@ func newBatchPlan(opts TxOptions, id Identity) (*batchPlan, error) {
 		p.commitAfter = opts.ScanBeforeCommit
 		p.commitInBatch = !opts.ScanBeforeCommit
 	}
+	snapshot, err := opts.snapshotSQL()
+	if err != nil {
+		return nil, err
+	}
+	p.snapshot = snapshot
 	if !opts.RLS {
 		return p, nil
 	}
@@ -181,7 +209,7 @@ func beginSQL(iso pgx.TxIsoLevel) (string, error) {
 
 func (p *batchPlan) batch(stmts []Stmt) *pgx.Batch {
 	b := &pgx.Batch{QueuedQueries: make([]*pgx.QueuedQuery, 0, len(stmts)+3)}
-	if p.begin != "" {
+	if p.begin != "" && p.snapshot == "" {
 		b.Queue(p.begin)
 	}
 	if p.identity != "" {
@@ -196,14 +224,14 @@ func (p *batchPlan) batch(stmts []Stmt) *pgx.Batch {
 	return b
 }
 
-func (p *batchPlan) runOnce(ctx context.Context, db ConnAcquirer, stmts []Stmt) error {
-	pc, err := db.Acquire(ctx)
-	if err != nil {
-		return err
+func (p *batchPlan) runOnce(ctx context.Context, conn *pgx.Conn, stmts []Stmt) error {
+	var err error
+	if p.snapshot != "" {
+		_, err = conn.Exec(ctx, p.begin+"; "+p.snapshot, pgx.QueryExecModeSimpleProtocol)
 	}
-	defer pc.Release()
-	conn := pc.Conn()
-	err = p.read(conn.SendBatch(ctx, p.batch(stmts)), stmts)
+	if err == nil {
+		err = p.read(conn.SendBatch(ctx, p.batch(stmts)), stmts)
+	}
 	if err == nil && p.commitAfter {
 		_, err = conn.Exec(ctx, "COMMIT")
 	}
@@ -223,7 +251,7 @@ func (p *batchPlan) read(br pgx.BatchResults, stmts []Stmt) (err error) {
 			err = cerr
 		}
 	}()
-	if p.begin != "" {
+	if p.begin != "" && p.snapshot == "" {
 		if _, err := br.Exec(); err != nil {
 			return err
 		}
