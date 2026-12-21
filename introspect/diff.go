@@ -210,6 +210,12 @@ func typeDesc(c *Column) string {
 	if c.NotNull {
 		t += " not null"
 	}
+	if c.Unique {
+		t += " unique"
+	}
+	if c.NondeterministicCollation {
+		t += " nondeterministic collation"
+	}
 	return t
 }
 

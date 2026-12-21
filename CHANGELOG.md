@@ -12,6 +12,20 @@ becomes the release notes of the next tag.
 
 ## [Unreleased]
 
+### Added
+
+- `introspect.Column.Unique`: the database keeps the column's non-NULL values
+  distinct, whatever the transaction is doing. Deferrable, partial,
+  multi-column and expression keys, keys of inheritance parents and keys
+  declared by a smart tag do not count, so a compiler can rely on it.
+- `introspect.Column.NondeterministicCollation`: strings that differ can be
+  equal in the column.
+
+### Changed
+
+- **Breaking:** `CatalogFormatVersion` is 12. Regenerate schema caches with
+  `pdbq schema dump` or `pdbr schema dump`.
+
 ## [0.23.0] - 2026-12-21
 
 ### Added

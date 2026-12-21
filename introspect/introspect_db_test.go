@@ -1065,6 +1065,61 @@ func TestIntrospectNotValidLive(t *testing.T) {
 	}
 }
 
+// TestIntrospectColumnUniqueLive checks Column.Unique against every kind of
+// key that does not keep a column's values distinct in a scan, and
+// Column.NondeterministicCollation.
+func TestIntrospectColumnUniqueLive(t *testing.T) {
+	tx := liveTx(t,
+		`CREATE SCHEMA pdbcore_unique_test`,
+		`SET LOCAL search_path = pdbcore_unique_test, public`,
+		`CREATE COLLATION nd (provider = icu, locale = 'und-u-ks-level2', deterministic = false)`,
+		`CREATE TABLE items (
+			id int PRIMARY KEY, code text UNIQUE, slug text NOT NULL, late int UNIQUE DEFERRABLE,
+			part int, pair_a int, pair_b int, lowered text, pattern text, ci text COLLATE nd UNIQUE,
+			ci_as_c text COLLATE nd, plain int, covered int, UNIQUE (pair_a, pair_b))`,
+		`CREATE UNIQUE INDEX ON items (slug)`,
+		`CREATE UNIQUE INDEX ON items (part) WHERE part > 0`,
+		`CREATE UNIQUE INDEX ON items (lower(lowered))`,
+		`CREATE UNIQUE INDEX ON items (pattern text_pattern_ops)`,
+		`CREATE UNIQUE INDEX ON items (ci_as_c COLLATE "C")`,
+		`CREATE INDEX ON items (plain)`,
+		`CREATE UNIQUE INDEX ON items (covered) INCLUDE (plain)`,
+		`CREATE TABLE parent (id int PRIMARY KEY)`,
+		`CREATE TABLE child () INHERITS (parent)`,
+		`CREATE TABLE parted (id int PRIMARY KEY) PARTITION BY RANGE (id)`,
+		`CREATE TABLE parted_1 PARTITION OF parted FOR VALUES FROM (0) TO (10)`,
+		`CREATE VIEW v AS SELECT id FROM items`,
+		`CREATE MATERIALIZED VIEW mv AS SELECT id FROM items`,
+		`CREATE UNIQUE INDEX ON mv (id)`,
+	)
+	cat, err := Introspect(context.Background(), tx, []string{"pdbcore_unique_test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	unique := map[string]bool{
+		"items.id": true, "items.code": true, "items.slug": true, "items.ci": true, "items.covered": true,
+		"parted.id": true, "parted_1.id": true, "mv.id": true,
+	}
+	seen := 0
+	for _, tbl := range cat.Tables {
+		for _, c := range tbl.Columns {
+			ref := tbl.Name + "." + c.Name
+			if c.Unique != unique[ref] {
+				t.Errorf("%s: Unique = %v, want %v", ref, c.Unique, unique[ref])
+			}
+			if want := ref == "items.ci" || ref == "items.ci_as_c"; c.NondeterministicCollation != want {
+				t.Errorf("%s: NondeterministicCollation = %v, want %v", ref, c.NondeterministicCollation, want)
+			}
+			if unique[ref] {
+				seen++
+			}
+		}
+	}
+	if seen != len(unique) {
+		t.Errorf("found %d of the %d unique columns", seen, len(unique))
+	}
+}
+
 // TestIntrospectIndexOpClassesLive checks Index.OpClasses: one entry per
 // Columns entry, explicit and default operator classes by name, "" for an
 // INCLUDE column, and no entry for an expression column.

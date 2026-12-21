@@ -215,6 +215,16 @@ func readColumns(ctx context.Context, db Querier, schemas []string, cat *Catalog
 		            ELSE '' END,
 		       COALESCE(col_description(c.oid, a.attnum), ''),
 		       m.domain,
+		       EXISTS (SELECT 1 FROM pg_index i
+		               JOIN pg_opclass oc ON oc.oid = i.indclass[0]
+		               WHERE i.indrelid = c.oid AND i.indkey[0] = a.attnum
+		                 AND i.indnkeyatts = 1 AND i.indpred IS NULL
+		                 AND i.indisunique AND i.indimmediate AND i.indisvalid
+		                 AND i.indcollation[0] = a.attcollation AND oc.opcdefault)
+		         AND (c.relkind = 'p' OR NOT EXISTS
+		              (SELECT 1 FROM pg_inherits inh WHERE inh.inhparent = c.oid)),
+		       EXISTS (SELECT 1 FROM pg_collation co
+		               WHERE co.oid = a.attcollation AND NOT co.collisdeterministic),
 		       `+typmodColumns+`
 		FROM pg_attribute a
 		JOIN pg_class c ON c.oid = a.attrelid
@@ -238,7 +248,7 @@ func readColumns(ctx context.Context, db Querier, schemas []string, cat *Catalog
 		if err := rows.Scan(&schema, &table, &col.Name, &col.Position,
 			&col.TypeSchema, &col.PGType, &col.BaseTypeSchema, &col.IsArray,
 			&col.NotNull, &col.HasDefault, &genKind, &col.Comment,
-			&col.Domain, &formatted, &builtin, &spatial); err != nil {
+			&col.Domain, &col.Unique, &col.NondeterministicCollation, &formatted, &builtin, &spatial); err != nil {
 			return err
 		}
 		col.GeneratedKind = GeneratedKind(genKind)
