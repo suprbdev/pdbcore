@@ -264,3 +264,22 @@ func omittedComment(comment string) string {
 	}
 	return "@omit\n" + comment
 }
+
+func TestViewDropsCompositeKeysToHiddenTables(t *testing.T) {
+	c := catalog()
+	c.Composites = []*introspect.Composite{{Schema: "app", Name: "hit", Fields: []*introspect.Column{col("id", "")},
+		ForeignKeys: []*introspect.ForeignKey{
+			{Name: "to_users", Columns: []string{"id"}, RefSchema: "app", RefTable: "users", RefColumns: []string{"id"}},
+			{Name: "to_secrets", Columns: []string{"id"}, RefSchema: "app", RefTable: "secrets", RefColumns: []string{"id"}},
+		}}}
+	view, _, err := contract.Contract{Name: "public"}.View(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fks := view.Composite("app", "hit").ForeignKeys; len(fks) != 1 || fks[0].Name != "to_users" {
+		t.Fatalf("foreign keys = %+v", fks)
+	}
+	if len(c.Composites[0].ForeignKeys) != 2 {
+		t.Fatal("View modified its input")
+	}
+}

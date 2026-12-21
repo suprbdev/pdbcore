@@ -1,4 +1,4 @@
-format_version 10
+format_version 11
 Catalog format_version int
 Catalog server_version string
 Catalog server_version_num int
@@ -74,6 +74,8 @@ Enum table_backed,omitempty bool
 Composite schema string
 Composite name string
 Composite fields []*introspect.Column
+Composite comment,omitempty string
+Composite foreign_keys,omitempty []*introspect.ForeignKey
 Function schema string
 Function name string
 Function args []introspect.FuncArg

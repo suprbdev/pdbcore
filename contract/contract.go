@@ -34,6 +34,7 @@ package contract
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/suprbdev/pdbcore/introspect"
@@ -163,6 +164,12 @@ func apply(c *introspect.Catalog, name string, def bool) Summary {
 		}
 		clear(t.ForeignKeys[len(fks):])
 		t.ForeignKeys = fks
+	}
+
+	for _, comp := range c.Composites {
+		comp.ForeignKeys = slices.DeleteFunc(comp.ForeignKeys, func(fk *introspect.ForeignKey) bool {
+			return hidden[fk.RefSchema+"."+fk.RefTable]
+		})
 	}
 
 	functions := make([]*introspect.Function, 0, len(c.Functions))

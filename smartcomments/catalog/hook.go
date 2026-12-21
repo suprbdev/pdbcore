@@ -62,6 +62,9 @@ func (h *Hook) TransformCatalog(_ context.Context, c *introspect.Catalog) error 
 	for _, t := range c.Tables {
 		h.applyTableCatalogTags(c, t, h.idx.Tables[tableKey(t.Schema, t.Name)])
 	}
+	for _, ct := range c.Composites {
+		h.applyCompositeForeignKeys(c, ct)
+	}
 
 	functions := c.Functions[:0]
 	for _, f := range c.Functions {
@@ -149,7 +152,7 @@ func (h *Hook) applyTableCatalogTags(c *introspect.Catalog, t *introspect.Table,
 		t.Uniques = append(t.Uniques, &introspect.Constraint{Name: "@unique " + v, Columns: cols})
 	}
 	for _, v := range tags.All("foreignKey") {
-		fk := h.parseForeignKey(c, t, v)
+		fk := h.parseForeignKey(c, "table", t, v)
 		if fk != nil {
 			t.ForeignKeys = append(t.ForeignKeys, fk)
 		}
@@ -197,6 +200,22 @@ func (h *Hook) applyTableCatalogTags(c *introspect.Catalog, t *introspect.Table,
 	t.ForeignKeys = fks
 }
 
+// applyCompositeForeignKeys applies the @foreignKey tags of a composite type,
+// which take the same form as a table's.
+func (h *Hook) applyCompositeForeignKeys(c *introspect.Catalog, ct *introspect.Composite) {
+	tags, _ := smarttags.Parse(ct.Comment)
+	row := &introspect.Table{Schema: ct.Schema, Name: ct.Name, Columns: ct.Fields}
+	for _, v := range tags.All("foreignKey") {
+		fk := h.parseForeignKey(c, "type", row, v)
+		if fk == nil {
+			continue
+		}
+		if _, everything := h.idx.Constraint(ct.Schema, ct.Name, fk.Name).Omits(); !everything {
+			ct.ForeignKeys = append(ct.ForeignKeys, fk)
+		}
+	}
+}
+
 // fkRe matches "@foreignKey (a, b) references [schema.]table (x, y)".
 var fkRe = regexp.MustCompile(`(?i)^\(([^)]+)\)\s+references\s+(?:([\w$]+)\.)?([\w$]+)\s*\(([^)]+)\)$`)
 
@@ -204,10 +223,11 @@ var fkRe = regexp.MustCompile(`(?i)^\(([^)]+)\)\s+references\s+(?:([\w$]+)\.)?([
 // Trailing "|@fieldName x|@foreignFieldName y" segments name the generated
 // relation fields (the synthetic constraint cannot carry its own comment);
 // they are recorded in the Index under t and the synthetic constraint name.
-func (h *Hook) parseForeignKey(c *introspect.Catalog, t *introspect.Table, v string) *introspect.ForeignKey {
+// kind names what t is, a table or a type viewed as one, in warnings.
+func (h *Hook) parseForeignKey(c *introspect.Catalog, kind string, t *introspect.Table, v string) *introspect.ForeignKey {
 	warn := func(reason string) *introspect.ForeignKey {
 		h.log.Warn("smart-comments: @foreignKey ignored: "+reason,
-			"table", tableKey(t.Schema, t.Name), "value", v)
+			kind, tableKey(t.Schema, t.Name), "value", v)
 		return nil
 	}
 	spec, rest, _ := strings.Cut(v, "|")

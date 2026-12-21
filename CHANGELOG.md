@@ -12,6 +12,21 @@ becomes the release notes of the next tag.
 
 ## [Unreleased]
 
+### Added
+
+- `@foreignKey` is read on composite types
+  (`COMMENT ON TYPE spot_match IS '@foreignKey (spot_id) references spot (id)|@fieldName spot'`)
+  and fills the new `introspect.Composite.ForeignKeys`, from which the
+  products can generate relations from a value to the row it references. The
+  tag used to be ignored without a warning; an unusable one is now logged, as
+  on tables. `contract` views drop the keys referencing hidden tables.
+- `introspect.Composite.Comment`: the type's comment.
+
+### Changed
+
+- **Breaking:** `CatalogFormatVersion` is 11. Regenerate schema caches with
+  `pdbq schema dump` or `pdbr schema dump`.
+
 ## [0.21.0] - 2026-12-21
 
 ### Added

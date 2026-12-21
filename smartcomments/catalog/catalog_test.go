@@ -137,6 +137,37 @@ func TestForeignKeyRejects(t *testing.T) {
 	}
 }
 
+func TestCompositeForeignKey(t *testing.T) {
+	const spec = "@foreignKey (street) references users (email)"
+	prep := func(comment string) func(*introspect.Catalog) {
+		return func(c *introspect.Catalog) { c.Composite("public", "address").Comment = comment }
+	}
+	cat, h := run(t, prep(spec+"|@fieldName resident\n@foreignKey (nope) references users (id)\nA postal address."))
+	fks := cat.Composite("public", "address").ForeignKeys
+	if len(fks) != 1 {
+		t.Fatalf("foreign keys = %+v", fks)
+	}
+	fk := fks[0]
+	if fk.Name != spec || fk.RefSchema != "public" || fk.RefTable != "users" || fk.Columns[0] != "street" || fk.RefColumns[0] != "email" {
+		t.Fatalf("fk = %+v", fk)
+	}
+	if got := h.Index().Constraint("public", "address", fk.Name).First("fieldName"); got != "resident" {
+		t.Fatalf("fieldName = %q", got)
+	}
+
+	cat, _ = run(t, prep(spec+"|@omit"))
+	if fks := cat.Composite("public", "address").ForeignKeys; len(fks) != 0 {
+		t.Fatalf("an omitted key must be dropped, got %+v", fks)
+	}
+	cat, _ = run(t, func(c *introspect.Catalog) {
+		prep(spec)(c)
+		c.Table("public", "users").Comment = "@omit"
+	})
+	if fks := cat.Composite("public", "address").ForeignKeys; len(fks) != 0 {
+		t.Fatalf("a key referencing an omitted table must be dropped, got %+v", fks)
+	}
+}
+
 func TestFilterableSortableSyntheticIndex(t *testing.T) {
 	cat, _ := run(t, func(c *introspect.Catalog) {
 		u := c.Table("public", "users")
