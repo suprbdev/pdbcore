@@ -25,6 +25,8 @@ becomes the release notes of the next tag.
   four goals, each with its reason and whether it rests on something detected,
   given or assumed. Products add their own settings to the `Report` before
   writing it as text or JSON.
+  `ConnectionBudget` gives the connections a role can use, the `measured` basis,
+  `Report.Replace` and `Report.Sections` serve products that measure.
 - `memlimit.Values`: the values `FitLimit` sets for a memory limit.
 
 ## [0.26.0] - 2026-12-21
