@@ -12,6 +12,12 @@ becomes the release notes of the next tag.
 
 ## [Unreleased]
 
+### Added
+
+- `pgexec.ReadConnectionLimits`: the server's `max_connections`, its reserved
+  connections, the login role's connection limit and the connections in use.
+  `PoolWarnings` names a pool larger than those limits.
+
 ## [0.26.0] - 2026-12-21
 
 ### Added
