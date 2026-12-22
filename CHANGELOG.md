@@ -12,6 +12,8 @@ becomes the release notes of the next tag.
 
 ## [Unreleased]
 
+## [0.27.1] - 2026-12-22
+
 ### Changed
 
 - `tune`: `Report.MetricsNamespace`, set from `Input.MetricsNamespace` by the
