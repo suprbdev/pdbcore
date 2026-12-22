@@ -134,6 +134,9 @@ type Input struct {
 	Replicas int
 	// MaxConns is the configured database.max_conns; 0 is the pgx default.
 	MaxConns int
+	// MetricsNamespace is the product's metrics namespace, such as "pdbq",
+	// copied to the report.
+	MetricsNamespace string
 }
 
 // Suggestion is one setting.
@@ -167,6 +170,9 @@ type Report struct {
 	Suggestions   []Suggestion `json:"suggestions"`
 	// Sections are printed by WriteText before the suggestions.
 	Sections []Section `json:"-"`
+	// MetricsNamespace is the namespace of the product's metrics, which
+	// WriteText names in its advice.
+	MetricsNamespace string `json:"metrics_namespace,omitempty"`
 	// Measurements holds a product's measurements for the JSON output.
 	Measurements any      `json:"measurements,omitempty"`
 	Warnings     []string `json:"warnings,omitempty"`
@@ -237,7 +243,7 @@ func Suggest(in Input) *Report {
 	if in.Goal == "" {
 		in.Goal = Balanced
 	}
-	r := &Report{Goal: in.Goal, Host: in.Host, Server: in.Server,
+	r := &Report{Goal: in.Goal, Host: in.Host, Server: in.Server, MetricsNamespace: in.MetricsNamespace,
 		DBCPUs: in.DBCPUs, DBCPUsBasis: Given, Replicas: in.Replicas, ReplicasBasis: Given}
 	if r.DBCPUs <= 0 {
 		r.DBCPUs, r.DBCPUsBasis = assumedDBCPUs, Assumed
