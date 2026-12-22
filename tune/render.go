@@ -19,9 +19,12 @@ func (r *Report) WriteJSON(w io.Writer) error {
 
 // WriteText writes r for a person: what was detected and assumed, each
 // suggestion with its reason, the changes as a config snippet, environment
-// variables and URL parameters, and the warnings. product names the program
-// in the closing advice on its pool metrics.
-func (r *Report) WriteText(w io.Writer, product string) error {
+// variables and URL parameters, and the warnings. namespace is the metrics
+// namespace of the closing advice on the pool metrics, such as "pdbq" for
+// pdbq_db_pool_empty_acquire_wait_seconds_total; "" uses the report's
+// [Report.MetricsNamespace], which the product that built the report sets.
+// An embedding program keeps the product's namespace: pass "".
+func (r *Report) WriteText(w io.Writer, namespace string) error {
 	var b strings.Builder
 	fmt.Fprintf(&b, "Goal: %s. These are estimates; check them under real traffic (see the end).\n\n", r.Goal)
 	b.WriteString("Detected\n")
@@ -156,9 +159,16 @@ func (r *Report) WriteText(w io.Writer, product string) error {
 			}
 		}
 	}
-	fmt.Fprintf(&b, "\nCheck under real traffic: %s_db_pool_empty_acquire_wait_seconds_total rising while\n"+
+	if namespace == "" {
+		namespace = r.MetricsNamespace
+	}
+	metric := "db_pool_empty_acquire_wait_seconds_total"
+	if namespace != "" {
+		metric = namespace + "_" + metric
+	}
+	fmt.Fprintf(&b, "\nCheck under real traffic: %s rising while\n"+
 		"the database has idle CPU means the pool is too small; a busy database means it is\n"+
-		"large enough.\n", product)
+		"large enough.\n", metric)
 	_, err := io.WriteString(w, b.String())
 	return err
 }

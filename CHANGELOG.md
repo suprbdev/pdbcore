@@ -12,6 +12,14 @@ becomes the release notes of the next tag.
 
 ## [Unreleased]
 
+### Changed
+
+- `tune`: `Report.MetricsNamespace`, set from `Input.MetricsNamespace` by the
+  product, names the metric in the closing advice of `WriteText`. Its second
+  parameter is now the metrics namespace, and `""` uses the report's, so that
+  a program embedding pdbq or pdbr keeps the product's metric name; passing the
+  program's own name gave a metric that does not exist (#119).
+
 ## [0.27.0] - 2026-12-21
 
 ### Added

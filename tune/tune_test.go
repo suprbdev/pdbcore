@@ -197,3 +197,27 @@ func TestQuotaProcs(t *testing.T) {
 		}
 	}
 }
+
+func TestWriteTextNamespace(t *testing.T) {
+	for _, tc := range []struct {
+		report, arg, want string
+	}{
+		{"pdbq", "", "pdbq_db_pool_empty_acquire_wait_seconds_total"},
+		{"pdbq", "pdbr", "pdbr_db_pool_empty_acquire_wait_seconds_total"},
+		{"", "", "Check under real traffic: db_pool_empty_acquire_wait_seconds_total"},
+	} {
+		r := Suggest(Input{Host: Host{NumCPU: 2}, MetricsNamespace: tc.report})
+		var b bytes.Buffer
+		if err := r.WriteText(&b, tc.arg); err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(b.String(), tc.want) {
+			t.Errorf("report %q, argument %q: want %q in\n%s", tc.report, tc.arg, tc.want, b.String())
+		}
+	}
+	r := Suggest(Input{MetricsNamespace: "pdbr"})
+	var b bytes.Buffer
+	if err := r.WriteJSON(&b); err != nil || !strings.Contains(b.String(), `"metrics_namespace": "pdbr"`) {
+		t.Errorf("JSON (%v): %s", err, b.String())
+	}
+}
