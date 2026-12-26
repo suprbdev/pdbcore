@@ -12,6 +12,8 @@ becomes the release notes of the next tag.
 
 ## [Unreleased]
 
+## [0.28.0] - 2026-12-26
+
 ### Added
 
 - `plugin/loader` and `plugin/wasm`: load plugins when a server starts instead of
