@@ -16,6 +16,7 @@
 package loader
 
 import (
+	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -58,7 +59,22 @@ type Product struct {
 type Plugins struct {
 	cfg     confx.PluginLoading
 	names   []string
+	all     []Info
 	enabled []*bundle
+}
+
+// Info describes a loaded plugin.
+type Info struct {
+	Name     string
+	Version  string
+	Priority int
+	Disabled bool
+	// Hooks are what the plugin does in this product: tags, names, request.
+	Hooks []string
+	// Allow are the grants of the configuration.
+	Allow []string
+	// SHA256 is the hash of its plugin.yaml.
+	SHA256 string
 }
 
 // bundle is a plugin as the configuration loads it.
@@ -97,16 +113,36 @@ func Read(cfg confx.PluginLoading, disabled []string, product Product) (*Plugins
 			continue
 		}
 		p.names = append(p.names, b.name)
+		p.all = append(p.all, Info{Name: b.name, Version: b.version, Priority: b.priority, Hooks: b.hooks(),
+			Disabled: slices.Contains(disabled, b.name), Allow: b.allow, SHA256: b.sha256})
 	}
 	if len(errs) > 0 {
 		return nil, errors.Join(errs...)
 	}
+	slices.SortStableFunc(p.all, func(a, b Info) int { return cmp.Compare(a.Priority, b.Priority) })
 	return p, nil
 }
+
+// List describes the plugins, disabled ones included, in order of priority.
+func (p *Plugins) List() []Info { return slices.Clone(p.all) }
 
 // Names returns the names of the plugins, disabled ones included: with the
 // built-in ones, the names plugins.disabled accepts.
 func (p *Plugins) Names() []string { return slices.Clone(p.names) }
+
+func (b *bundle) hooks() []string {
+	var out []string
+	if len(b.tags) > 0 {
+		out = append(out, confx.PluginGrantTags)
+	}
+	if len(b.kinds) > 0 {
+		out = append(out, confx.PluginGrantNames)
+	}
+	if b.request != nil {
+		out = append(out, confx.PluginGrantRequest)
+	}
+	return out
+}
 
 func readBundle(e confx.PluginEntry, unverified bool, product Product) (*bundle, error) {
 	root, err := os.OpenRoot(e.Path)
