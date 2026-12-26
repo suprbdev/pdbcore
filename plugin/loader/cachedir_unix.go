@@ -13,7 +13,8 @@ import (
 
 // checkCacheDir refuses a cache directory that another user can write to,
 // itself or anything in it: the code in it runs in this process. One that does
-// not exist is created with access for this user only.
+// not exist is created with access for this user only. Other servers may be
+// writing to it, so a file that disappears during the check is left out.
 func checkCacheDir(dir string) error {
 	dir, err := filepath.EvalSymlinks(dir)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -23,10 +24,13 @@ func checkCacheDir(dir string) error {
 		return err
 	}
 	return filepath.WalkDir(dir, func(path string, _ fs.DirEntry, err error) error {
-		if err != nil {
-			return err
+		var st fs.FileInfo
+		if err == nil {
+			st, err = os.Lstat(path)
 		}
-		st, err := os.Lstat(path)
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil
+		}
 		if err != nil {
 			return err
 		}

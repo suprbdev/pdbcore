@@ -810,3 +810,42 @@ func TestInspect(t *testing.T) {
 		t.Errorf("module with another hash: %v", err)
 	}
 }
+
+// TestCacheDirInUse checks the directory while another server writes to it, as
+// wazero does: to a temporary file that it then renames.
+func TestCacheDirInUse(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	stop, stopped := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(stopped)
+		for {
+			select {
+			case <-stop:
+				return
+			default:
+			}
+			f, err := os.CreateTemp(dir, "code.*.tmp")
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			_ = f.Close()
+			if err := os.Rename(f.Name(), filepath.Join(dir, "code")); err != nil {
+				t.Error(err)
+				return
+			}
+		}
+	}()
+	for range 2000 {
+		if err := checkCacheDir(dir); err != nil {
+			t.Error(err)
+			break
+		}
+	}
+	close(stop)
+	<-stopped
+}

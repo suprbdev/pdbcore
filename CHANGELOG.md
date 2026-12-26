@@ -24,6 +24,11 @@ becomes the release notes of the next tag.
 
 - `loader.Plugins.Start` takes an `Observer` of every plugin call, which may be nil.
 
+### Fixed
+
+- `plugin/loader`: a server could refuse to start when another one was writing to
+  the same `plugins.cache_dir`.
+
 ## [0.28.0] - 2026-12-26
 
 ### Added
