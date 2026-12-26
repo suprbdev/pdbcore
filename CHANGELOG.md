@@ -12,6 +12,8 @@ becomes the release notes of the next tag.
 
 ## [Unreleased]
 
+## [0.29.0] - 2026-12-26
+
 ### Added
 
 - `loader.Inspect` prints what a plugin asks for and the configuration that loads
