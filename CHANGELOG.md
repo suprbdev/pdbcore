@@ -12,6 +12,17 @@ becomes the release notes of the next tag.
 
 ## [Unreleased]
 
+### Added
+
+- `plugin/loader` and `plugin/wasm`: load plugins when a server starts instead of
+  compiling them in. A plugin is a directory with a `plugin.yaml` and an optional
+  WebAssembly module, which runs sandboxed under wazero. It can add smart tags,
+  change names and refuse requests. `plugin/wasm/guest` is the Go SDK. The products
+  do not use it yet; `docs/plugins-design.md` describes the contract (#96).
+- `confx.PluginLoading`: the configuration section of loaded plugins, with
+  `DefaultPluginLoading` and `ValidatePluginLoading`. `confx.Plugins` is unchanged.
+- `smarttags.Append`: adds tags to the tag block of a comment.
+
 ## [0.27.1] - 2026-12-22
 
 ### Changed

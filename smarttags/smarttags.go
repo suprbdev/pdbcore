@@ -22,19 +22,15 @@ type Tags map[string][]string
 // Parse splits a comment into its smart tags and the remaining description.
 // Comments with no leading '@' line are returned unchanged with nil tags.
 func Parse(comment string) (Tags, string) {
-	if !strings.HasPrefix(strings.TrimSpace(comment), "@") {
+	lines, end := tagBlock(comment)
+	if end == 0 {
 		return nil, comment
 	}
-	lines := strings.Split(comment, "\n")
 	tags := Tags{}
-	i := 0
-	for ; i < len(lines); i++ {
-		line := strings.TrimSpace(lines[i])
+	for _, line := range lines[:end] {
+		line = strings.TrimSpace(line)
 		if line == "" {
-			continue // blank lines between tags don't end the tag block
-		}
-		if !strings.HasPrefix(line, "@") {
-			break
+			continue
 		}
 		name, value := line[1:], ""
 		if cut := strings.IndexAny(name, " \t"); cut >= 0 {
@@ -44,7 +40,38 @@ func Parse(comment string) (Tags, string) {
 			tags[name] = append(tags[name], value)
 		}
 	}
-	return tags, strings.TrimSpace(strings.Join(lines[i:], "\n"))
+	return tags, strings.TrimSpace(strings.Join(lines[end:], "\n"))
+}
+
+// tagBlock splits a comment into lines, of which the first end are its tag
+// block: the leading lines that hold a tag, and blank lines between and after
+// them. end is 0 for a comment that does not start with a tag.
+func tagBlock(comment string) (lines []string, end int) {
+	if !strings.HasPrefix(strings.TrimSpace(comment), "@") {
+		return nil, 0
+	}
+	lines = strings.Split(comment, "\n")
+	for end < len(lines) {
+		if line := strings.TrimSpace(lines[end]); line != "" && !strings.HasPrefix(line, "@") {
+			break
+		}
+		end++
+	}
+	return lines, end
+}
+
+// Append returns the comment with tags, such as "@omit create", added at the
+// end of its tag block, before the description. [Parse] ignores tags that
+// follow the description.
+func Append(comment string, tags ...string) string {
+	if len(tags) == 0 {
+		return comment
+	}
+	lines, end := tagBlock(comment)
+	if end == 0 && comment != "" {
+		lines = []string{comment}
+	}
+	return strings.Join(slices.Insert(lines, end, tags...), "\n")
 }
 
 // Strip returns the comment with any leading smart-tag lines removed.

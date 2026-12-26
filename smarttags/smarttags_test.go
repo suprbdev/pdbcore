@@ -309,3 +309,26 @@ func TestIssueMessage(t *testing.T) {
 		}
 	}
 }
+
+func TestAppend(t *testing.T) {
+	for _, tc := range []struct{ comment, want string }{
+		{"", "@name x\n@omit create"},
+		{"A table.\nSecond line.", "@name x\n@omit create\nA table.\nSecond line."},
+		{"@omit read", "@omit read\n@name x\n@omit create"},
+		{"@omit read\n\nA table.", "@omit read\n\n@name x\n@omit create\nA table."},
+		{"  @omit read\nA table.\n@name y", "  @omit read\n@name x\n@omit create\nA table.\n@name y"},
+	} {
+		got := Append(tc.comment, "@name x", "@omit create")
+		if got != tc.want {
+			t.Errorf("Append(%q) = %q, want %q", tc.comment, got, tc.want)
+		}
+		before, desc := Parse(tc.comment)
+		tags, after := Parse(got)
+		if tags.First("name") != "x" || len(tags.All("omit")) != len(before.All("omit"))+1 || after != desc {
+			t.Errorf("%q parses to %v, %q", got, tags, after)
+		}
+		if Append(tc.comment) != tc.comment {
+			t.Errorf("Append(%q) without tags changed it", tc.comment)
+		}
+	}
+}
