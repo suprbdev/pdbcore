@@ -1,9 +1,10 @@
 # Runtime plugins: design
 
 Status: accepted, for [issue 96](https://github.com/suprbdev/pdbcore/issues/96).
-Steps 1 and 2 of [Delivery](#delivery) are implemented, here in
-[`plugin/loader`](../plugin/loader) and [`plugin/wasm`](../plugin/wasm) and in both
-products. Connection fields are step 3.
+Step 1 of [Delivery](#delivery) is implemented here, in
+[`plugin/loader`](../plugin/loader) and [`plugin/wasm`](../plugin/wasm). pdbq and pdbr
+load plugins as of step 2; their changelogs say from which release. Connection fields
+are step 3.
 
 ## Summary
 
@@ -439,7 +440,7 @@ from 1 µs to 100 ms: the default ones start at 5 ms.
 | Step | Contents | Done when |
 |---|---|---|
 | 1 | pdbcore: plugin directory, configuration section, hashes, grants and limits; `tags`, `names` and `request` | Done: tests cover every host rule |
-| 2 | pdbr and pdbq: `tags`, `names`, `request`, the commands and metrics | Done: one plugin contract works in both products, tested against a database |
+| 2 | pdbr and pdbq: `tags`, `names`, `request`, the commands and metrics | One plugin contract works in both products, tested against a database |
 | 3 | pdbcore and pdbq: `fields` and the `sql` grant | The histogram of `examples/embed` works as a plugin with settings, and its CSV export with a fixed list of columns |
 | 4 | Standard plugins and a Rust SDK, in a repository of their own | Each plugin is built, signed and tested against both products |
 
