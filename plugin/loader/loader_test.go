@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"runtime/debug"
 	"strings"
@@ -78,7 +79,7 @@ func start(tb testing.TB, cfg confx.PluginLoading, log *slog.Logger) *Set {
 	if log == nil {
 		log = slog.New(slog.DiscardHandler)
 	}
-	s, err := p.Start(context.Background(), log)
+	s, err := p.Start(context.Background(), log, nil)
 	if err != nil {
 		tb.Fatal(err)
 	}
@@ -575,7 +576,7 @@ func TestStartErrors(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := p.Start(context.Background(), slog.New(slog.DiscardHandler)); err == nil || !strings.Contains(err.Error(), "plugin guard: the plugin refused its settings: no thanks") {
+	if _, err := p.Start(context.Background(), slog.New(slog.DiscardHandler), nil); err == nil || !strings.Contains(err.Error(), "plugin guard: the plugin refused its settings: no thanks") {
 		t.Errorf("got %v", err)
 	}
 }
@@ -653,7 +654,7 @@ func TestCacheDir(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := p.Start(context.Background(), slog.New(slog.DiscardHandler)); err == nil || !strings.Contains(err.Error(), "plugins.cache_dir") {
+		if _, err := p.Start(context.Background(), slog.New(slog.DiscardHandler), nil); err == nil || !strings.Contains(err.Error(), "plugins.cache_dir") {
 			t.Errorf("started with %s writable by the group: %v", path, err)
 		}
 		if err := os.Chmod(path, st.Mode().Perm()); err != nil {
@@ -714,5 +715,98 @@ func TestDesignExamples(t *testing.T) {
 	}
 	if b := p.enabled[0]; strings.Join(b.request.Claims, " ") != "org_id" || len(b.tags) != 2 || len(b.kinds) != 2 {
 		t.Errorf("read %+v", b)
+	}
+}
+
+func TestList(t *testing.T) {
+	t.Parallel()
+	a, b := writePlugin(t, guardManifest, []byte("not run")), writePlugin(t, tagsManifest, nil)
+	b.Priority = 60
+	p, err := Read(loading(a, b), []string{"guard"}, testProduct)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []Info{
+		{Name: "hider", Version: "1.0.0", Priority: 60, Hooks: []string{"tags"}, Allow: allGrants, SHA256: b.SHA256},
+		{Name: "guard", Version: "1.0.0", Priority: 300, Disabled: true, Hooks: []string{"names", "request"}, Allow: allGrants, SHA256: a.SHA256},
+	}
+	if got := p.List(); !reflect.DeepEqual(got, want) {
+		t.Errorf("got  %+v\nwant %+v", got, want)
+	}
+}
+
+func TestObserver(t *testing.T) {
+	t.Parallel()
+	p, err := Read(loading(writePlugin(t, guardManifest, wasmtest.Go(t, "hostile"))), nil, testProduct)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	s, err := p.Start(context.Background(), slog.New(slog.DiscardHandler), func(plugin, hook, result string, took time.Duration) {
+		if took <= 0 {
+			t.Errorf("%s took %v", hook, took)
+		}
+		got = append(got, plugin+" "+hook+" "+result)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close(context.Background())
+	for _, op := range []string{"", "silent", "panic"} {
+		_, _ = s.BeforeRequest(context.Background(), &Request{Operation: op})
+	}
+	names := plugin.NewRegistry(s.Begin(context.Background()).Plugins()...).Inflector(nil, rawName)
+	for _, table := range []string{"users", "empty", "after_the_failure"} {
+		names("resource_path", inflect.Input{Table: table})
+	}
+	if want := "guard request ok,guard request rejected,guard request error,guard names ok,guard names error"; strings.Join(got, ",") != want {
+		t.Errorf("got %v", got)
+	}
+}
+
+// TestInspect loads a plugin with the entry Inspect prints for it.
+func TestInspect(t *testing.T) {
+	t.Parallel()
+	_, rules, _ := strings.Cut(tagsManifest, "tags:")
+	tagsSection := "tags:" + rules
+	m := strings.Replace(guardManifest, "start: {type: string}", "start: {type: string, required: true, doc: \"A \\e[31mred word.\"}", 1)
+	m = strings.Replace(m, "version: 1.0.0", "version: 1.0.0\ndescription: Guards things.", 1) + tagsSection
+	e := writePlugin(t, m, []byte("not run"))
+	var out bytes.Buffer
+	if err := Inspect(&out, e.Path); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"guard 1.0.0, for pdbq and pdbr\nGuards things.\n", "  table public.users: @omit\n", "  in pdbr: [resource_path]\n",
+		"  reads the claims: $claim\n", "  reads the headers: X-Region\n", "  sets the database settings: app.tenant\n",
+		"  claim (string, default tenant)\n", "  start (string, required): A  [31mred word.\n"} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("lacks %q", want)
+		}
+	}
+	if t.Failed() {
+		t.Log(out.String())
+	}
+	_, config, _ := strings.Cut(out.String(), "To load it:\n")
+	path := filepath.Join(t.TempDir(), "config.yaml")
+	if err := os.WriteFile(path, []byte(strings.Replace(config, `start: ""`, "start: x", 1)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var c struct {
+		Plugins confx.PluginLoading `koanf:"plugins"`
+	}
+	if err := confx.Load("PDBX_", path, &c); err != nil {
+		t.Fatal(err)
+	}
+	c.Plugins.Limits = confx.DefaultPluginLoading().Limits
+	if errs := confx.ValidatePluginLoading(c.Plugins); len(errs) > 0 {
+		t.Error(errs)
+	}
+	if _, err := Read(c.Plugins, nil, testProduct); err != nil {
+		t.Error(err)
+	}
+
+	bad := writePlugin(t, strings.Replace(guardManifest, "MODULE_HASH", "0", 1), []byte("not run"))
+	if err := Inspect(&out, bad.Path); err == nil || !strings.Contains(err.Error(), "plugin.wasm has the hash") {
+		t.Errorf("module with another hash: %v", err)
 	}
 }

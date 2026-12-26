@@ -27,6 +27,13 @@ import (
 // maxMessage is where the message of a [Rejection] is cut.
 const maxMessage = 1 << 10
 
+// The results an [Observer] receives.
+const (
+	resultOK       = "ok"
+	resultRejected = "rejected"
+	resultError    = "error"
+)
+
 // memoryShare is the part of the process's memory limit that plugins may be
 // able to use before Start warns: one in memoryShare.
 const memoryShare = 4
@@ -36,16 +43,25 @@ type Set struct {
 	plugins []*running
 	budget  time.Duration
 	log     *slog.Logger
+	observe Observer
 }
+
+// Observer receives every call of a plugin's module: the hook (names or
+// request), the result (ok, rejected or error) and the time it took. It must
+// be safe for concurrent use.
+type Observer func(plugin, hook, result string, took time.Duration)
 
 type running struct {
 	*bundle
 	module *wasm.Module
 }
 
-// Start starts the plugins. The caller closes the set.
-func (p *Plugins) Start(ctx context.Context, log *slog.Logger) (_ *Set, err error) {
-	s := &Set{budget: p.cfg.Limits.BuildTimeout, log: log}
+// Start starts the plugins. observe may be nil. The caller closes the set.
+func (p *Plugins) Start(ctx context.Context, log *slog.Logger, observe Observer) (_ *Set, err error) {
+	if observe == nil {
+		observe = func(string, string, string, time.Duration) {}
+	}
+	s := &Set{budget: p.cfg.Limits.BuildTimeout, log: log, observe: observe}
 	defer func() {
 		if err != nil {
 			err = errors.Join(err, s.Close(ctx))
@@ -145,7 +161,7 @@ func (s *Set) Begin(ctx context.Context) *Build {
 	b := &Build{}
 	for _, r := range s.plugins {
 		if len(r.kinds) > 0 {
-			b.hooks = append(b.hooks, &namingHook{ctx: ctx, running: r, budget: s.budget})
+			b.hooks = append(b.hooks, &namingHook{ctx: ctx, running: r, budget: s.budget, observe: s.observe})
 		}
 	}
 	return b
@@ -176,7 +192,8 @@ func (b *Build) Err() error {
 // error it leaves every name alone.
 type namingHook struct {
 	*running
-	ctx context.Context
+	ctx     context.Context
+	observe Observer
 
 	mu     sync.Mutex
 	budget time.Duration
@@ -199,14 +216,17 @@ func (h *namingHook) Inflect(kind inflect.Kind, in inflect.Input, next inflect.N
 	}
 	start := time.Now()
 	got, err := h.module.Inflect(h.ctx, h.budget, kind, in, name)
-	h.budget -= time.Since(start)
+	took := time.Since(start)
+	h.budget -= took
 	if h.budget <= 0 {
 		err = errors.New("the build took longer than plugins.limits.build_timeout")
 	}
 	if err != nil {
+		h.observe(h.name, confx.PluginGrantNames, resultError, took)
 		h.err = fmt.Errorf("plugin %s: %s of %q: %w", h.name, kind, name, err)
 		return name
 	}
+	h.observe(h.name, confx.PluginGrantNames, resultOK, took)
 	return got
 }
 
@@ -263,7 +283,16 @@ func (s *Set) BeforeRequest(ctx context.Context, q *Request) (Effects, error) {
 		if r.request == nil {
 			continue
 		}
-		if err := r.beforeRequest(ctx, q, &e); err != nil {
+		start := time.Now()
+		err := r.beforeRequest(ctx, q, &e)
+		result := resultOK
+		if rejection := (*Rejection)(nil); errors.As(err, &rejection) {
+			result = resultRejected
+		} else if err != nil {
+			result = resultError
+		}
+		s.observe(r.name, confx.PluginGrantRequest, result, time.Since(start))
+		if err != nil {
 			return Effects{}, err
 		}
 	}
@@ -332,15 +361,10 @@ func (r *requestSpec) view(q *Request) (*wasm.Request, error) {
 	return v, nil
 }
 
-// cleanMessage makes a plugin's message safe to send: valid UTF-8 without
-// control characters, and not longer than maxMessage.
+// cleanMessage makes a plugin's message safe to send, and not longer than
+// maxMessage.
 func cleanMessage(s string) string {
-	s = strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) {
-			return ' '
-		}
-		return r
-	}, strings.ToValidUTF8(s, "\uFFFD"))
+	s = cleanText(s)
 	if len(s) > maxMessage {
 		s = s[:maxMessage]
 		for !utf8.ValidString(s) {
@@ -351,4 +375,14 @@ func cleanMessage(s string) string {
 		return "the operation was refused"
 	}
 	return s
+}
+
+// cleanText returns s as valid UTF-8 with a space for every control character.
+func cleanText(s string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return ' '
+		}
+		return r
+	}, strings.ToValidUTF8(s, "\uFFFD"))
 }

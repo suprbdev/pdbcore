@@ -12,6 +12,16 @@ becomes the release notes of the next tag.
 
 ## [Unreleased]
 
+### Added
+
+- `loader.Inspect` prints what a plugin asks for and the configuration that loads
+  it, `Plugins.List` describes the loaded plugins, and `metrics.RegisterPlugins` /
+  `RegisterPluginsOn` export their calls.
+
+### Changed
+
+- `loader.Plugins.Start` takes an `Observer` of every plugin call, which may be nil.
+
 ## [0.28.0] - 2026-12-26
 
 ### Added

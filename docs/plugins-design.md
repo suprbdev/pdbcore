@@ -1,9 +1,9 @@
 # Runtime plugins: design
 
 Status: accepted, for [issue 96](https://github.com/suprbdev/pdbcore/issues/96).
-Step 1 of [Delivery](#delivery) is implemented here, in
-[`plugin/loader`](../plugin/loader) and [`plugin/wasm`](../plugin/wasm), except
-for connection fields, which are step 3. pdbq and pdbr do not use it yet.
+Steps 1 and 2 of [Delivery](#delivery) are implemented, here in
+[`plugin/loader`](../plugin/loader) and [`plugin/wasm`](../plugin/wasm) and in both
+products. Connection fields are step 3.
 
 ## Summary
 
@@ -229,10 +229,12 @@ authentication and before compilation.
   declared name must pass `pgexec.ValidateSetting`, and two plugins declaring
   the same one is a startup error.
 - **Headers are declared.** `authorization`, `cookie` and `proxy-authorization`
-  cannot be listed. Neither product's `Operation` carries headers today, so this
-  needs a small change in both.
+  cannot be listed.
 - A plugin cannot change the role or the claims in version 1.
-- Plugins run in priority order. The first rejection ends the chain.
+- Plugins run in priority order, after the request hooks compiled into the product,
+  so that they see the final role and claims. The first rejection ends the chain.
+- Targets do not include nested relations or embedded resources. The hook is not a
+  way to decide who may read a table.
 - A message over 64 KiB is refused with `operation_rejected`. Targets are sent
   once each, so aliases cannot inflate it.
 
@@ -428,16 +430,16 @@ so it falls under `GOMEMLIMIT`. The worst case per plugin is `memory_bytes` time
 `instances`: 768 MiB with the defaults on 12 threads. The host logs that figure
 at startup and warns when all plugins together exceed a quarter of the limit.
 
-**Metrics (step 2):** `<ns>_plugin_calls_total{plugin,hook,result}` and
-`<ns>_plugin_call_duration_seconds{plugin,hook}`. The histogram needs its own
-buckets, from 1 µs to 100 ms: the default ones start at 5 ms.
+**Metrics:** `<ns>_plugin_calls_total{plugin,hook,result}` and
+`<ns>_plugin_call_duration_seconds{plugin,hook}`. The histogram has its own buckets,
+from 1 µs to 100 ms: the default ones start at 5 ms.
 
 ## Delivery
 
 | Step | Contents | Done when |
 |---|---|---|
 | 1 | pdbcore: plugin directory, configuration section, hashes, grants and limits; `tags`, `names` and `request` | Done: tests cover every host rule |
-| 2 | pdbr and pdbq: `tags`, `names`, `request`, the commands and metrics | One plugin directory works in both released images |
+| 2 | pdbr and pdbq: `tags`, `names`, `request`, the commands and metrics | Done: one plugin contract works in both products, tested against a database |
 | 3 | pdbcore and pdbq: `fields` and the `sql` grant | The histogram of `examples/embed` works as a plugin with settings, and its CSV export with a fixed list of columns |
 | 4 | Standard plugins and a Rust SDK, in a repository of their own | Each plugin is built, signed and tested against both products |
 
